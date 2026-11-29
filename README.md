@@ -28,6 +28,10 @@ uv run reflex experiments discovery demo --out .reflex-demo
 
 The news demo uses synthetic data and a local simulated publisher. The discovery demo creates synthetic events, fits statistical lenses on earlier data, and scores against hidden labels only after predictions are complete. Neither demo connects to a live portfolio, messaging, or operations system.
 
+## Stateful predictive-lens prototype
+
+[`examples/predictive-lens/`](examples/predictive-lens/README.md) contains the runnable PyTorch forecasting study: a compact recurrent lens, streaming state, calibrated anomaly reactions, signature comparisons, and TiRex research notes. It keeps the easy-to-explain path explicit: an event arrives, state updates, and REFLEX returns a reaction or nothing. This is a standalone research example, not a replacement for the reusable `reflex.core` runtime.
+
 ## Run the experiments
 
 ```bash

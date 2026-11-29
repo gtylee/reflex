@@ -1,0 +1,62 @@
+{
+  "seed": 2026,
+  "split_seeds": {
+    "train": 2026,
+    "validation": 2027,
+    "test": 2028
+  },
+  "updates_per_model": 400,
+  "windows": [
+    8,
+    16,
+    32,
+    64,
+    128,
+    256,
+    512
+  ],
+  "realized_variation_features": true,
+  "selected_alpha": 1.0,
+  "selected_ar_order": 32,
+  "recurrent_full_history": {
+    "mae": 0.2242464316027935,
+    "rmse": 0.31481304070382865
+  },
+  "global_signature_depth4": {
+    "mae": 0.29915053313414885,
+    "rmse": 0.4143158035541002
+  },
+  "baselines": {
+    "AR(32)": {
+      "mae": 0.23515823154491697,
+      "rmse": 0.3253206606849314
+    },
+    "Persistence": {
+      "mae": 0.3892378303354619,
+      "rmse": 0.5355074789850341
+    }
+  },
+  "multiscale_trailing_signatures": {
+    "2": {
+      "signature_depth": 2,
+      "windows": [
+        8,
+        16,
+        32,
+        64,
+        128,
+        256,
+        512
+      ],
+      "selected_update": 400,
+      "parameters": 2977,
+      "readout_features": 58,
+      "signature_feature_count": 42,
+      "realized_variation_features": true,
+      "validation_feature_scale": "mean/std fitted on training paths",
+      "mae": 0.19126390715443234,
+      "rmse": 0.2847956262677502
+    }
+  },
+  "note": "Forecast experiment recomputes fixed trailing-window signature features from the supplied history."
+}

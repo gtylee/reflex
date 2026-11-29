@@ -1,0 +1,102 @@
+{
+  "seed": 2026,
+  "split_seeds": {
+    "train": 2026,
+    "validation": 2027,
+    "test": 2028
+  },
+  "updates_per_model": 400,
+  "training_protocol": "same full 512-event trajectories for each neural architecture",
+  "signature_definition": "piecewise-linear path signature of (event_index / 512, observed_value)",
+  "alpha_selected_by_validation": 1.0,
+  "ar_order_selected_by_validation": 32,
+  "models": {
+    "recurrent_lens": {
+      "parameters": 2563,
+      "best_update": 350,
+      "state_floats": 73,
+      "state_bytes": 292
+    },
+    "Signature_depth_2": {
+      "parameters": 1377,
+      "best_update": 150,
+      "channels": [
+        "elapsed_time",
+        "value"
+      ],
+      "signature_depth": 2,
+      "signature_features": 6,
+      "stream_state_floats_including_last_value": 7,
+      "stream_state_bytes_fp32": 28
+    },
+    "Signature_depth_3": {
+      "parameters": 1633,
+      "best_update": 150,
+      "channels": [
+        "elapsed_time",
+        "value"
+      ],
+      "signature_depth": 3,
+      "signature_features": 14,
+      "stream_state_floats_including_last_value": 15,
+      "stream_state_bytes_fp32": 60
+    },
+    "Signature_depth_4": {
+      "parameters": 2145,
+      "best_update": 250,
+      "channels": [
+        "elapsed_time",
+        "value"
+      ],
+      "signature_depth": 4,
+      "signature_features": 30,
+      "stream_state_floats_including_last_value": 31,
+      "stream_state_bytes_fp32": 124
+    }
+  },
+  "quality": {
+    "Recurrent_lens_full_sequence_training": {
+      "mae": 0.2242464316027935,
+      "rmse": 0.31481304070382865
+    },
+    "Signature_depth_2": {
+      "mae": 0.30430570597218276,
+      "rmse": 0.4215231572811442
+    },
+    "Signature_depth_3": {
+      "mae": 0.3057526330931064,
+      "rmse": 0.4193374605034859
+    },
+    "Signature_depth_4": {
+      "mae": 0.29915053313414885,
+      "rmse": 0.4143158035541002
+    },
+    "Persistence_EWMA": {
+      "mae": 0.3892378303354619,
+      "rmse": 0.5355074789850341
+    },
+    "AR": {
+      "mae": 0.23515823154491697,
+      "rmse": 0.3253206606849314
+    }
+  },
+  "signature_streaming_check": {
+    "depth": 4,
+    "state_bytes": 124,
+    "max_batch_vs_step_forecast_abs_diff": 1.1622905731201172e-06
+  },
+  "signature_update_benchmark": [
+    {
+      "observations": 1000,
+      "state_bytes": 124,
+      "step_p50_us": 126.0415,
+      "step_p95_us": 142.81275
+    },
+    {
+      "observations": 10000,
+      "state_bytes": 124,
+      "step_p50_us": 123.834,
+      "step_p95_us": 125.35374999999999
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "environment": {
+    "cpu": "Apple M2 Ultra",
+    "system": "macOS-26.5-arm64-arm-64bit",
+    "python": "3.11.15",
+    "torch": "2.9.1",
+    "numpy": "2.3.5",
+    "device": "cpu",
+    "threads": 1,
+    "mps_available": true
+  },
+  "seed": 2032,
+  "prefix": 192,
+  "total": 320,
+  "suffix_offset": 2.0,
+  "compiler_stance": "force_eager",
+  "v1": {
+    "code_commit": "10269ae7e48d13eff40f42529096fe7283f0dcf0",
+    "checkpoint_revision": "43ebaaff068c1390785c387b3e5178df3f4c92ca",
+    "layers": 12,
+    "first_state_shape": [
+      4,
+      1,
+      512
+    ],
+    "patch_size": 32,
+    "state_bytes": 98304,
+    "forecast_shape": [
+      1,
+      32,
+      9
+    ],
+    "fixed_token_max_abs_error": 0.0,
+    "stale_prefix_max_abs_error": 0.2313162088394165,
+    "old_token_max_abs_change": 1.3111109733581543
+  },
+  "v2": {
+    "code_commit": "758d6255624b562dc27cbc9250d86dd33f3ae946",
+    "checkpoint_revision": "352636173653592b6dceb3fbeee9224ca97952a9",
+    "layers": 12,
+    "layer_types": [
+      "mlstm",
+      "slstm",
+      "mlstm",
+      "slstm",
+      "mlstm",
+      "slstm",
+      "mlstm",
+      "slstm",
+      "mlstm",
+      "slstm",
+      "mlstm",
+      "slstm"
+    ],
+    "state_bytes": 841824,
+    "patch_size": 32,
+    "forecast_shape": [
+      1,
+      9,
+      32
+    ],
+    "fixed_token_max_abs_error": 0.0009038448333740234,
+    "stale_prefix_max_abs_error": 0.3625812530517578,
+    "old_embedding_max_abs_change": 13.114892959594727
+  }
+}

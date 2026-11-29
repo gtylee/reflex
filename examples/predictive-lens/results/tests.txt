@@ -1,0 +1,16 @@
+test_auto_falls_back_to_cpu (test_lens.LensTests.test_auto_falls_back_to_cpu) ... ok
+test_baselines_forecast_after_last_input (test_lens.LensTests.test_baselines_forecast_after_last_input) ... ok
+test_mps_gradients_and_streaming (test_lens.LensTests.test_mps_gradients_and_streaming) ... ok
+test_mps_training_entry_point (test_lens.LensTests.test_mps_training_entry_point) ... ok
+test_policy_uses_prior_and_respects_cooldown (test_lens.LensTests.test_policy_uses_prior_and_respects_cooldown) ... ok
+test_prefix_is_causal_and_state_compact (test_lens.LensTests.test_prefix_is_causal_and_state_compact) ... ok
+test_prefix_replay (test_lens.LensTests.test_prefix_replay) ... ok
+test_serialized_state_and_weights_resume_independent_streams (test_lens.LensTests.test_serialized_state_and_weights_resume_independent_streams) ... ok
+test_invalid_events_are_rejected_without_advancing_state (test_reflex.ReflexTests.test_invalid_events_are_rejected_without_advancing_state) ... ok
+test_reaction_uses_previous_forecast_and_cooldown (test_reflex.ReflexTests.test_reaction_uses_previous_forecast_and_cooldown) ... ok
+test_warmup_and_strict_threshold (test_reflex.ReflexTests.test_warmup_and_strict_threshold) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 1.413s
+
+OK

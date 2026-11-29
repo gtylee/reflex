@@ -1,0 +1,247 @@
+{
+  "experiment": "univariate one-step forecasting on real ETT oil-temperature data",
+  "method": "train from scratch; train/validation/test are chronological and disjoint",
+  "window_definition": "non-overlapping 512-observation paths; each path starts with a fresh model state",
+  "warmup_predictions_not_scored": 48,
+  "results": [
+    {
+      "dataset": "ETTm1",
+      "source_url": "https://raw.githubusercontent.com/zhouhaoyi/ETDataset/main/ETT-small/ETTm1.csv",
+      "local_file": "real_data/ETTm1.csv",
+      "target": "OT (oil temperature), univariate input",
+      "sampling_interval": "15 minutes",
+      "observations": 69680,
+      "date_start": "2016-07-01 00:00:00",
+      "date_end": "2018-06-26 19:45:00",
+      "split": {
+        "chronological_ratio": [
+          0.6,
+          0.2,
+          0.2
+        ],
+        "train_range": [
+          "2016-07-01 00:00:00",
+          "2017-09-09 11:45:00"
+        ],
+        "validation_range": [
+          "2017-09-09 12:00:00",
+          "2018-02-01 15:45:00"
+        ],
+        "test_range": [
+          "2018-02-01 16:00:00",
+          "2018-06-26 19:45:00"
+        ],
+        "chunk_length": 512,
+        "non_overlapping_chunks": true,
+        "train_chunks": 81,
+        "validation_chunks": 27,
+        "test_chunks": 27,
+        "scored_targets_per_chunk": 464,
+        "total_scored_targets": 12528,
+        "discarded_remainders": {
+          "train": 336,
+          "validation": 112,
+          "test": 112
+        }
+      },
+      "normalization": {
+        "training_mean_celsius": 17.28847885131836,
+        "training_std_celsius": 8.510704040527344
+      },
+      "selected_ar_order": 1,
+      "selected_ewma_alpha": 1.0,
+      "updates_per_neural_model": 400,
+      "scores_celsius": {
+        "multiscale_signature_depth3_plus_variation": {
+          "mae": 0.2190107101212227,
+          "rmse": 0.3280074412455994,
+          "selected_update": 100,
+          "parameters": 4769
+        },
+        "recurrent_lens": {
+          "mae": 0.21873465099514575,
+          "rmse": 0.3281352596098699,
+          "selected_update": 50,
+          "parameters": 2563
+        },
+        "global_signature_depth4": {
+          "mae": 0.22104260955136615,
+          "rmse": 0.3292711626472455,
+          "selected_update": 400,
+          "parameters": 2145
+        },
+        "Persistence_EWMA": {
+          "mae": 0.21671304323092722,
+          "rmse": 0.3287968222958234
+        },
+        "AR": {
+          "mae": 0.2186408614130401,
+          "rmse": 0.32896243432359185
+        }
+      },
+      "source_sha256": "6ce1759b1a18e3328421d5d75fadcb316c449fcd7cec32820c8dafda71986c9e",
+      "ar_streaming_latency": {
+        "order": 1,
+        "device": "CPU",
+        "runtime": {
+          "python": "3.11.15",
+          "platform": "macOS-26.5-arm64-arm-64bit",
+          "numpy": "2.3.5"
+        },
+        "samples_per_checkpoint": 256,
+        "includes": "shift of lag buffer and one float64 dot product plus intercept",
+        "timing_excludes": "coefficient fitting, data generation, and logging",
+        "state_bytes_excludes": "Python object overhead and shared coefficient storage",
+        "coefficient_count_including_intercept": 2,
+        "shared_coefficient_bytes_float64": 16,
+        "timing_input_note": "The normalized real series is cycled to advance the state to long history checkpoints; timing measures update cost only.",
+        "checkpoints": [
+          {
+            "observations": 1000,
+            "next_update_p50_us": 0.791,
+            "next_update_p95_us": 0.91625,
+            "per_stream_history_state_bytes": 8
+          },
+          {
+            "observations": 10000,
+            "next_update_p50_us": 0.792,
+            "next_update_p95_us": 0.834,
+            "per_stream_history_state_bytes": 8
+          },
+          {
+            "observations": 100000,
+            "next_update_p50_us": 0.75,
+            "next_update_p95_us": 1.0,
+            "per_stream_history_state_bytes": 8
+          },
+          {
+            "observations": 1000000,
+            "next_update_p50_us": 0.75,
+            "next_update_p95_us": 0.959,
+            "per_stream_history_state_bytes": 8
+          }
+        ]
+      }
+    },
+    {
+      "dataset": "ETTm2",
+      "source_url": "https://raw.githubusercontent.com/zhouhaoyi/ETDataset/main/ETT-small/ETTm2.csv",
+      "local_file": "real_data/ETTm2.csv",
+      "target": "OT (oil temperature), univariate input",
+      "sampling_interval": "15 minutes",
+      "observations": 69680,
+      "date_start": "2016-07-01 00:00:00",
+      "date_end": "2018-06-26 19:45:00",
+      "split": {
+        "chronological_ratio": [
+          0.6,
+          0.2,
+          0.2
+        ],
+        "train_range": [
+          "2016-07-01 00:00:00",
+          "2017-09-09 11:45:00"
+        ],
+        "validation_range": [
+          "2017-09-09 12:00:00",
+          "2018-02-01 15:45:00"
+        ],
+        "test_range": [
+          "2018-02-01 16:00:00",
+          "2018-06-26 19:45:00"
+        ],
+        "chunk_length": 512,
+        "non_overlapping_chunks": true,
+        "train_chunks": 81,
+        "validation_chunks": 27,
+        "test_chunks": 27,
+        "scored_targets_per_chunk": 464,
+        "total_scored_targets": 12528,
+        "discarded_remainders": {
+          "train": 336,
+          "validation": 112,
+          "test": 112
+        }
+      },
+      "normalization": {
+        "training_mean_celsius": 29.17819595336914,
+        "training_std_celsius": 11.972644805908203
+      },
+      "selected_ar_order": 32,
+      "selected_ewma_alpha": 1.0,
+      "updates_per_neural_model": 400,
+      "scores_celsius": {
+        "multiscale_signature_depth3_plus_variation": {
+          "mae": 0.1531596035240611,
+          "rmse": 0.2132769432087972,
+          "selected_update": 400,
+          "parameters": 4769
+        },
+        "recurrent_lens": {
+          "mae": 0.16777981995976007,
+          "rmse": 0.2375046696205417,
+          "selected_update": 200,
+          "parameters": 2563
+        },
+        "global_signature_depth4": {
+          "mae": 0.17181188347826096,
+          "rmse": 0.23892195120573442,
+          "selected_update": 300,
+          "parameters": 2145
+        },
+        "Persistence_EWMA": {
+          "mae": 0.24351888560946222,
+          "rmse": 0.3660877379979608
+        },
+        "AR": {
+          "mae": 0.15966099698426275,
+          "rmse": 0.23015405113757514
+        }
+      },
+      "source_sha256": "db973ca252c6410a30d0469b13d696cf919648d0f3fd588c60f03fdbdbadd1fd",
+      "ar_streaming_latency": {
+        "order": 32,
+        "device": "CPU",
+        "runtime": {
+          "python": "3.11.15",
+          "platform": "macOS-26.5-arm64-arm-64bit",
+          "numpy": "2.3.5"
+        },
+        "samples_per_checkpoint": 256,
+        "includes": "shift of lag buffer and one float64 dot product plus intercept",
+        "timing_excludes": "coefficient fitting, data generation, and logging",
+        "state_bytes_excludes": "Python object overhead and shared coefficient storage",
+        "coefficient_count_including_intercept": 33,
+        "shared_coefficient_bytes_float64": 264,
+        "timing_input_note": "The normalized real series is cycled to advance the state to long history checkpoints; timing measures update cost only.",
+        "checkpoints": [
+          {
+            "observations": 1000,
+            "next_update_p50_us": 0.958,
+            "next_update_p95_us": 1.0,
+            "per_stream_history_state_bytes": 256
+          },
+          {
+            "observations": 10000,
+            "next_update_p50_us": 0.959,
+            "next_update_p95_us": 1.042,
+            "per_stream_history_state_bytes": 256
+          },
+          {
+            "observations": 100000,
+            "next_update_p50_us": 1.0,
+            "next_update_p95_us": 1.042,
+            "per_stream_history_state_bytes": 256
+          },
+          {
+            "observations": 1000000,
+            "next_update_p50_us": 1.042,
+            "next_update_p95_us": 1.333,
+            "per_stream_history_state_bytes": 256
+          }
+        ]
+      }
+    }
+  ],
+  "caveat": "ETTm1 and ETTm2 are two transformer series from the same dataset family, not a broad cross-domain benchmark."
+}
