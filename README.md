@@ -28,6 +28,14 @@ uv run reflex experiments discovery demo --out .reflex-demo
 
 The news demo uses synthetic data and a local simulated publisher. The discovery demo creates synthetic events, fits statistical lenses on earlier data, and scores against hidden labels only after predictions are complete. Neither demo connects to a live portfolio, messaging, or operations system.
 
+## Watch portfolio news
+
+The [portfolio news watcher](docs/news-watch.md) reads six public finance feeds through MCP and writes a ranked manager brief with source links, signed holding weights, shared factor exposures and review questions. After the one-time setup, run a single poll or add `--interval 900` for continuous monitoring.
+
+```bash
+uv run --extra news reflex news-watch --portfolio examples/news-watch/portfolio.json
+```
+
 ## Run the experiments
 
 ```bash

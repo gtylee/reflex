@@ -23,6 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="Use `reflex experiments --help` for research workflows. Dataset adapters and synthetic discovery are experiment commands.",
     )
     sub = parser.add_subparsers(dest="command")
+    sub.add_parser("news-watch", help="poll finance news for portfolio exposures and write a PM brief")
     for name in sorted(CORE_COMMANDS):
         sub.add_parser(name, help="reusable event, SQL Lens, or state operation")
     for name in sorted(EXPERIMENT_COMMANDS):
@@ -48,6 +49,10 @@ def main(argv: list[str] | None = None) -> int:
         from .core.cli import main as core_main
 
         return core_main(command_args)
+    if command_args[0] == "news-watch":
+        from .news_watch.cli import main as watch_main
+
+        return watch_main(command_args[1:])
     from .experiments.cli import main as experiments_main
 
     return experiments_main(command_args)

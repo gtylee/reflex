@@ -1,0 +1,37 @@
+{
+  "name": "Illustrative US multi-asset portfolio",
+  "holdings": [
+    {"symbol": "NVDA", "name": "Nvidia", "weight_pct": 25, "factors": ["AI infrastructure spending", "Chip export policy", "AI equity repricing"]},
+    {"symbol": "MSFT", "name": "Microsoft", "weight_pct": 20, "factors": ["AI infrastructure spending", "AI equity repricing"]},
+    {"symbol": "JPM", "name": "JPMorgan Chase", "aliases": ["JPMorgan", "JP Morgan"], "weight_pct": 15, "factors": ["US rates"]},
+    {"symbol": "XOM", "name": "Exxon Mobil", "aliases": ["ExxonMobil", "Exxon"], "weight_pct": 20, "factors": ["Crude oil prices"]},
+    {"symbol": "IEF", "name": "iShares 7-10 Year Treasury Bond ETF", "weight_pct": 20, "factors": ["US rates"]}
+  ],
+  "factors": {
+    "AI infrastructure spending": {
+      "terms": ["data center spending", "data centre spending", "AI capex", "AI spending", "data center capex", "AI infrastructure"],
+      "why_it_matters": "Data-centre investment can drive chip orders for Nvidia while raising Microsoft's capital spending.",
+      "review": "Does the spending change GPU demand for Nvidia or the cash Microsoft must invest before cloud revenue arrives?"
+    },
+    "Chip export policy": {
+      "terms": ["chip export controls", "chip export restrictions", "AI chip exports"],
+      "why_it_matters": "Licensing changes can alter which customers Nvidia can supply.",
+      "review": "Which products and destinations are covered, and what share of Nvidia's orders needs a licence?"
+    },
+    "US rates": {
+      "terms": ["Federal Reserve", "the Fed", "FOMC", "Fed rate cut", "Fed rate hike", "Treasury yields", "Treasury yield", "Treasury curve"],
+      "why_it_matters": "Changes in the US yield curve affect Treasury bond prices and can alter JPMorgan's net interest margin.",
+      "review": "Check the move in 7–10 year Treasury yields against IEF's duration. For JPMorgan, check asset repricing against deposit costs."
+    },
+    "Crude oil prices": {
+      "terms": ["crude oil", "Brent crude", "WTI crude", "oil prices", "OPEC", "OPEC+"],
+      "why_it_matters": "Oil supply and benchmark prices feed into Exxon's realised upstream prices and cash flow.",
+      "review": "Is the change visible in the oil futures curve used in Exxon's upstream cash-flow estimates?"
+    },
+    "AI equity repricing": {
+      "terms": ["AI stocks", "AI trade", "AI rout", "AI selloff", "AI sell-off"],
+      "why_it_matters": "Nvidia and Microsoft share exposure to investor expectations for AI returns. A sector move can affect both valuations.",
+      "review": "Compare both positions with their sector benchmarks. Is the move shared across the theme, or have company earnings expectations changed?"
+    }
+  }
+}
