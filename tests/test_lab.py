@@ -1,6 +1,6 @@
 import json
 
-from reflex.lab import main, run_lab
+from reflex.lab import generate_synthetic_events, main, run_lab
 
 
 def sample(domain, count=50):
@@ -88,3 +88,15 @@ def test_lab_cli_writes_comparison_report(tmp_path):
                  "--out", str(output)]) == 0
     report = json.loads(output.read_text())
     assert report["scenarios"]["feature_shift"]["label_count"] > 0
+
+
+def test_lab_synthetic_generators_provide_resolvable_chronological_splits():
+    for domain in ("payment-exception", "portfolio-news"):
+        events = generate_synthetic_events(domain, seed=29, count=2000)
+        report = run_lab(domain=domain, events=events)
+        assert len(events) == 2000
+        assert report["split_counts"]["calibration"] >= 100
+        assert report["split_counts"]["heldout"] >= 200
+        times = [event["event_time"] for event in events]
+        assert times == sorted(times)
+        assert report["calibration"]["attainable_alert_rate"] == .1

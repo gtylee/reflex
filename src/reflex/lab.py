@@ -8,6 +8,8 @@ kept in a separate evaluator list and are only joined after predictions freeze.
 from __future__ import annotations
 
 import json
+import math
+import random
 from copy import deepcopy
 from pathlib import Path
 from statistics import median
@@ -38,6 +40,37 @@ def _model_call(model, messages):
     return model.reply(messages), {}
 
 
+def generate_synthetic_events(domain: str, *, seed: int = 17, count: int = 2000) -> list[dict[str, Any]]:
+    """Create varied, chronological, unlabeled profile events for Lab validation."""
+    if domain not in {"payment-exception", "portfolio-news"} or count < 500:
+        raise ValueError("choose a supported domain and at least 500 synthetic rows")
+    rng = random.Random(seed)
+    from datetime import datetime, timedelta, timezone
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    rows = []
+    for i in range(count):
+        day = i // 6
+        at = start + timedelta(days=day, minutes=(i % 6) * 240)
+        account = f"acct-{i % 40:03d}"
+        common = {"event_id": f"lab-{domain}-{seed}-{i:05d}", "event_type":
+                  "payment.review" if domain == "payment-exception" else "news.story",
+                  "event_time": at.isoformat(), "entity_ids": [account],
+                  "source": "synthetic-primary" if i % 7 else "synthetic-secondary"}
+        if domain == "payment-exception":
+            quarter_close = day % 30 >= 27
+            seasonal = 12 * math.sin(2 * math.pi * day / 90) + (32 if quarter_close else 0)
+            amount = max(1.0, rng.gauss(65 + seasonal, 12))
+            attrs = {"amount": round(amount, 2), "status": "settled", "exception_code": "",
+                     "period_tag": "quarter_close" if quarter_close else "regular"}
+        else:
+            overlap = min(.95, max(.01, rng.gauss(.22 + .04 * math.sin(2 * math.pi * day / 90), .08)))
+            attrs = {"companies": [f"co-{i % 15:02d}"],
+                     "portfolio_holdings": {f"co-{i % 15:02d}": round(overlap, 4)},
+                     "headline": f"Routine company update {i % 80}"}
+        rows.append({**common, "attributes": attrs})
+    return rows
+
+
 def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
             provider: str = "deterministic-test-double") -> dict[str, Any]:
     if domain not in {"payment-exception", "portfolio-news"}:
@@ -46,8 +79,8 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
         raise ValueError("at least 20 events are required for chronological training, selection, and holdout")
     ordered = sorted(events, key=lambda row: row["event_time"])
     n = len(ordered)
-    train, selection = ordered[:n * 3 // 5], ordered[n * 3 // 5:n * 4 // 5]
-    calibration, base_holdout = ordered[n * 4 // 5:n * 9 // 10], ordered[n * 9 // 10:]
+    train, selection = ordered[:n * 6 // 10], ordered[n * 6 // 10:n * 8 // 10]
+    calibration, base_holdout = ordered[n * 8 // 10:n * 9 // 10], ordered[n * 9 // 10:]
     field = "amount" if domain == "payment-exception" else "portfolio_overlap"
     values = lambda rows: [feature_value(domain, row, field) for row in rows]
     train_values, selection_values = values(train), values(selection)
@@ -262,12 +295,20 @@ class _DeterministicPlanChat:
 def main(argv=None) -> int:
     import argparse
     parser = argparse.ArgumentParser(prog="reflex lab", description=__doc__)
-    parser.add_argument("--sample", required=True)
+    parser.add_argument("--sample")
+    parser.add_argument("--synthetic-rows", type=int, default=0,
+                         help="generate seeded, unlabeled events instead of reading --sample")
+    parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--domain", choices=("payment-exception", "portfolio-news"), required=True)
     parser.add_argument("--out", default="reflex-lab-report.json")
     parser.add_argument("--model", choices=("ollama", "deterministic"), default="deterministic")
     args = parser.parse_args(argv)
-    events = [json.loads(line) for line in Path(args.sample).read_text().splitlines() if line.strip()]
+    if args.synthetic_rows:
+        events = generate_synthetic_events(args.domain, seed=args.seed, count=args.synthetic_rows)
+    elif args.sample:
+        events = [json.loads(line) for line in Path(args.sample).read_text().splitlines() if line.strip()]
+    else:
+        parser.error("provide --sample or --synthetic-rows")
     model = OllamaChat() if args.model == "ollama" else _DeterministicPlanChat()
     report = run_lab(domain=args.domain, events=events, chat=model,
                      provider="ollama" if args.model == "ollama" else "deterministic-test-double")

@@ -1,40 +1,53 @@
-# REFLEX Lab Ollama sample runs
+# REFLEX Lab seeded runs
 
-These reports record local runs of the bounded REFLEX Lab CLI against the two
-25-row synthetic examples. They are reproducibility artifacts, not evidence of
-real-world detection quality or a comparison against a general-purpose agent.
+These artifacts record paired, chronological runs on 2,000 seeded synthetic
+events per domain. Each run uses 1,200 fit rows, 400 selection rows, 200
+calibration rows, and 200 heldout rows. Ollama runs used the locally configured
+`qwen2.5:0.5b` model; deterministic runs used the fixed test double. Both
+domains have both provider reports:
 
-| Report | Domain | Provider/model | Input rows | Fit / selection / calibration / held out |
-| --- | --- | --- | ---: | ---: |
-| `payment-ollama.json` | Payment exception | Ollama / `qwen2.5:0.5b` | 25 | 15 / 5 / 2 / 3 |
-| `news-ollama.json` | Portfolio news | Ollama / `qwen2.5:0.5b` | 25 | 15 / 5 / 2 / 3 |
+| Domain | Ollama | Deterministic |
+| --- | --- | --- |
+| Payment exception | `payment-ollama-2000.json` | `payment-deterministic-2000.json` |
+| Portfolio news | `news-ollama-2000.json` | `news-deterministic-2000.json` |
 
-## Calibration limitation
+Each report retains provider metadata, model reply validity, token usage where
+reported, calibration status, scenario predictions, and metrics. A malformed
+bounded Ollama reply is treated as an abstention. The free-form classifier is
+an explicitly labeled canned test double, not a general-agent baseline.
 
-The requested alert rate is 10%. With only two calibration rows, the empirical
-rate changes in 50 percentage point steps. The largest integer alert count
-that does not exceed 10% is zero. Both reports therefore show
-`inconclusive_insufficient_calibration_resolution`, a null threshold, and an
-explicit `no_alert_abstain` policy. The policies abstain on all three held-out
-rows in every stress scenario. The resulting 0% clean false-positive rate is
-only a consequence of making no predictions; it does not show that the 10%
-budget was calibrated or that anomalies were detected. In the injected
-feature-shift and missing-field cases, the one labelled failure is undetected
-because the policy abstains.
-
-These examples are too small to estimate a useful alert threshold. A larger,
-chronological calibration set is needed before comparing alert quality. The
-stress-case labels are evaluator-side outcomes, separate from the event input
-and exposed only after predictions are frozen.
-
-## Reproduce
+## How to reproduce
 
 ```sh
-uv run reflex lab --sample examples/reflex-builder/conversational/payment-events.jsonl --domain payment-exception --model ollama --out reports/reflex-lab/payment-ollama.json
-uv run reflex lab --sample examples/reflex-builder/conversational/news-events.jsonl --domain portfolio-news --model ollama --out reports/reflex-lab/news-ollama.json
+uv run reflex lab --synthetic-rows 2000 --seed 23 --domain payment-exception --model ollama --out reports/reflex-lab/payment-ollama-2000.json
+uv run reflex lab --synthetic-rows 2000 --seed 23 --domain portfolio-news --model ollama --out reports/reflex-lab/news-ollama-2000.json
+uv run reflex lab --synthetic-rows 2000 --seed 23 --domain payment-exception --model deterministic --out reports/reflex-lab/payment-deterministic-2000.json
+uv run reflex lab --synthetic-rows 2000 --seed 23 --domain portfolio-news --model deterministic --out reports/reflex-lab/news-deterministic-2000.json
+uv run python examples/lab_feedback_demo.py
 ```
 
-The reports include Ollama-reported prompt and completion token counts when
-available. These counts are not billing estimates. Model replies, provider
-metadata, paired scenario metrics, and evaluator labels are retained in the
-JSON so the run can be inspected; the examples and stress cases are synthetic.
+## Limits on interpretation
+
+The seeded inputs are deliberately varied and span more than a year. They
+include periodic payment seasonality, changing portfolio overlap, source mix,
+missing measurements, and injected feature shifts. The evaluator labels are
+created after the event inputs and policy predictions; they do not enter the
+authoring prompts, fitting, lens selection, or calibration. The score reports
+still show that feature-shift recall is not the same as general anomaly
+detection, and clean false-positive rates vary across scenarios.
+
+The requested calibration rate is 10%; 200 calibration observations make that
+budget resolvable to 20 alerts. This does not guarantee 10% false positives on
+future data. In particular, the selected threshold can behave differently
+under shifted distributions. Synthetic metrics do not estimate production
+performance. Ollama's constrained field mapping and condition choice are not
+evidence that a general-purpose agent outperforms a controlled baseline, and
+no external tools or actions are available in this harness.
+
+The reviewer-feedback example uses human context to propose one registered,
+typed quarter-close condition. The candidate stays pending until heldout replay
+is recorded and a reviewer explicitly approves it. Its example lowers heldout
+false-positive rate from about 0.75% to 0% while reducing recall from 100% to
+about 91%; the change is therefore a tradeoff, not a demonstrated net gain.
+Feedback and the resulting version history are stored in REFLEX's audited
+`knowledge` namespace. Evaluator labels are used only for replay scoring.
