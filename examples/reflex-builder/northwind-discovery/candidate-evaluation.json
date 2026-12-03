@@ -1,0 +1,145 @@
+{
+  "all_relationships_remain_hypotheses": true,
+  "candidate_count": 11,
+  "candidate_direction": "many-to-one child-to-parent hypotheses only",
+  "candidates": [
+    {
+      "documented_fk_match": true,
+      "from": "order_details.OrderID",
+      "hypothesis_id": "rel:order_details.OrderID->orders.OrderID",
+      "name_similarity": true,
+      "source_match_rate": 1.0,
+      "target_match_rate": 1.0,
+      "target_unique_rate": 1.0,
+      "to": "orders.OrderID",
+      "type_compatibility": "same_inferred_type"
+    },
+    {
+      "documented_fk_match": true,
+      "from": "order_details.ProductID",
+      "hypothesis_id": "rel:order_details.ProductID->products.ProductID",
+      "name_similarity": true,
+      "source_match_rate": 1.0,
+      "target_match_rate": 1.0,
+      "target_unique_rate": 1.0,
+      "to": "products.ProductID",
+      "type_compatibility": "same_inferred_type"
+    },
+    {
+      "documented_fk_match": false,
+      "from": "order_details.Quantity",
+      "hypothesis_id": "rel:order_details.Quantity->products.ProductID",
+      "name_similarity": false,
+      "source_match_rate": 0.854545,
+      "target_match_rate": 0.61039,
+      "target_unique_rate": 1.0,
+      "to": "products.ProductID",
+      "type_compatibility": "identifier_representation"
+    },
+    {
+      "documented_fk_match": true,
+      "from": "orders.CustomerID",
+      "hypothesis_id": "rel:orders.CustomerID->customers.CustomerID",
+      "name_similarity": true,
+      "source_match_rate": 1.0,
+      "target_match_rate": 0.978022,
+      "target_unique_rate": 1.0,
+      "to": "customers.CustomerID",
+      "type_compatibility": "same_inferred_type"
+    },
+    {
+      "documented_fk_match": false,
+      "from": "orders.EmployeeID",
+      "hypothesis_id": "rel:orders.EmployeeID->products.ProductID",
+      "name_similarity": false,
+      "source_match_rate": 1.0,
+      "target_match_rate": 0.116883,
+      "target_unique_rate": 1.0,
+      "to": "products.ProductID",
+      "type_compatibility": "same_inferred_type"
+    },
+    {
+      "documented_fk_match": false,
+      "from": "orders.EmployeeID",
+      "hypothesis_id": "rel:orders.EmployeeID->suppliers.SupplierID",
+      "name_similarity": false,
+      "source_match_rate": 1.0,
+      "target_match_rate": 0.310345,
+      "target_unique_rate": 1.0,
+      "to": "suppliers.SupplierID",
+      "type_compatibility": "same_inferred_type"
+    },
+    {
+      "documented_fk_match": false,
+      "from": "orders.ShipVia",
+      "hypothesis_id": "rel:orders.ShipVia->products.ProductID",
+      "name_similarity": false,
+      "source_match_rate": 1.0,
+      "target_match_rate": 0.038961,
+      "target_unique_rate": 1.0,
+      "to": "products.ProductID",
+      "type_compatibility": "identifier_representation"
+    },
+    {
+      "documented_fk_match": true,
+      "from": "orders.ShipVia",
+      "hypothesis_id": "rel:orders.ShipVia->shippers.ShipperID",
+      "name_similarity": false,
+      "source_match_rate": 1.0,
+      "target_match_rate": 1.0,
+      "target_unique_rate": 1.0,
+      "to": "shippers.ShipperID",
+      "type_compatibility": "identifier_representation"
+    },
+    {
+      "documented_fk_match": false,
+      "from": "orders.ShipVia",
+      "hypothesis_id": "rel:orders.ShipVia->suppliers.SupplierID",
+      "name_similarity": false,
+      "source_match_rate": 1.0,
+      "target_match_rate": 0.103448,
+      "target_unique_rate": 1.0,
+      "to": "suppliers.SupplierID",
+      "type_compatibility": "identifier_representation"
+    },
+    {
+      "documented_fk_match": false,
+      "from": "products.CategoryID",
+      "hypothesis_id": "rel:products.CategoryID->suppliers.SupplierID",
+      "name_similarity": false,
+      "source_match_rate": 1.0,
+      "target_match_rate": 0.275862,
+      "target_unique_rate": 1.0,
+      "to": "suppliers.SupplierID",
+      "type_compatibility": "same_inferred_type"
+    },
+    {
+      "documented_fk_match": true,
+      "from": "products.SupplierID",
+      "hypothesis_id": "rel:products.SupplierID->suppliers.SupplierID",
+      "name_similarity": true,
+      "source_match_rate": 1.0,
+      "target_match_rate": 1.0,
+      "target_unique_rate": 1.0,
+      "to": "suppliers.SupplierID",
+      "type_compatibility": "same_inferred_type"
+    }
+  ],
+  "false_negative_count": 0,
+  "false_negatives": [],
+  "false_positive_count": 6,
+  "gold_link_count": 5,
+  "precision": 0.454545,
+  "recall": 1.0,
+  "reference": "Microsoft SQL Server samples instnwnd.sql at 2f85f3724ee45776a5183ed34d064488a6e1dc53",
+  "same_name_baseline": {
+    "candidate_count": 4,
+    "false_negative_count": 1,
+    "false_positive_count": 0,
+    "precision": 1.0,
+    "recall": 0.8,
+    "true_positive_count": 4
+  },
+  "source_fingerprint": "5eaf5dbb748a69602f50c5bf86670dc758893afd9419f37f9c25d90bcd90bd4b",
+  "true_positive_count": 5
+}

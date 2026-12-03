@@ -36,6 +36,17 @@ class OntologyEntityMap(BaseModel):
     fields: dict[str, OntologyFieldMap]
 
 
+class OntologyDerivedMeasure(BaseModel):
+    """A documented calculation over physical fields; never a source column or code."""
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    measure_id: str
+    entity_id: str
+    label: str = Field(min_length=1, max_length=100)
+    source_fields: tuple[str, ...] = Field(min_length=1)
+    formula_description: str = Field(min_length=1, max_length=400)
+    evidence: str = Field(min_length=1, max_length=400)
+
+
 class OntologyRelationshipMap(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     relationship_id: str
@@ -53,6 +64,7 @@ class OntologyProposal(BaseModel):
     ontology_id: str
     ontology_version: str
     entities: tuple[OntologyEntityMap, ...]
+    derived_measures: tuple[OntologyDerivedMeasure, ...] = ()
     relationships: tuple[OntologyRelationshipMap, ...]
     open_questions: tuple[str, ...]
 
@@ -87,6 +99,28 @@ def profile_summary(catalog: SourceCatalog, *, focus_fields: tuple[str, ...] = (
     for table in summary["tables"]:
         table.pop("source_path", None)
     return summary
+
+
+def _authoring_profile_summary(catalog: SourceCatalog, *, focus_fields: tuple[str, ...] = ()) -> dict[str, Any]:
+    """Compact, value-free evidence for the bounded model prompt."""
+    detailed = profile_summary(catalog, focus_fields=focus_fields)
+    return {
+        "schema_version": detailed["schema_version"],
+        "tables": [{
+            "name": table["name"],
+            "sampled_rows": table["sampled_rows"],
+            "fields": [{key: field[key] for key in (
+                "name", "inferred_type", "observed", "null_count", "distinct_count",
+                "uniqueness_ratio", "primary_key_candidate", "timestamp_parse_count",
+                "unit_hint")}
+                for field in table["fields"]],
+        } for table in detailed["tables"]],
+        "relationship_hypotheses": [{key: hypothesis[key] for key in (
+            "hypothesis_id", "from_table", "from_field", "to_table", "to_field",
+            "proposed_cardinality", "source_match_rate", "target_match_rate",
+            "target_unique_rate", "name_similarity", "type_compatibility", "status")}
+            for hypothesis in detailed["relationship_hypotheses"]],
+    }
 
 
 def _json_object(text: str) -> dict[str, Any]:
@@ -140,16 +174,17 @@ def author_proposal(catalog: SourceCatalog, *, goal: str, clarification: str = "
         raise ValueError("source context must not exceed 4000 characters")
     chat = model or CodexCliChat(max_calls=1, timeout=180)
     prompt = f"""Draft a source-agnostic semantic ontology for the stated business goal.
-Return only one JSON object with keys ontology_id, ontology_version, entities, relationships, open_questions.
+Return only one JSON object with keys ontology_id, ontology_version, entities, derived_measures, relationships, open_questions.
 entities is an array; each item has entity_id, label, source_table, table_evidence, fields.
 fields is an object keyed by semantic field name. Each value has source_field, meaning, evidence.
+Every fields[].source_field must be an actual physical source column listed in the catalog. A calculated value is never a source field. Put a documented calculation only in derived_measures, whose items have measure_id, entity_id, label, source_fields (exact physical field names from that entity), formula_description (plain-language, non-executable), and evidence. Omit unsupported calculations.
 relationships is an array; each item has relationship_id, from_entity, from_semantic_field, to_entity, to_semantic_field, hypothesis_id, meaning, evidence.
 open_questions is an array of questions that need human clarification. Use only source table/field names and relationship hypothesis IDs in the metadata below. Never invent identifiers, fields, keys, relationships or measures. Copy source identifiers exactly.
 Each relationship remains a hypothesis based on observed sample overlap and inferred cardinality. The evidence does not establish semantic truth; preserve that uncertainty in the meaning/evidence. If several source mappings are equally plausible or a field/relationship meaning cannot be grounded after considering the supplied business goal and clarification, leave that mapping unresolved and ask a concise question. Do not ask about detector thresholds, measurement policies, split proportions, reviewer approval decisions, or runtime actions; those belong to the later, explicitly versioned policy/approval workflow and are not ontology fields. The proposal itself is always staged as pending human approval. Never turn a relationship hypothesis into a declared fact. Do not produce SQL, executable code, or actions.
 Business goal: {goal}
 Human clarification, if provided: {clarification or '(none)'}
 Source documentation context (interpret field names using this context, but do not invent undocumented value semantics): {source_context or '(none)'}
-Source catalog and sampled statistics (no raw record values; focus fields only): {json.dumps(profile_summary(catalog, focus_fields=focus_fields), sort_keys=True, separators=(',', ':'))}"""
+Source catalog and sampled statistics (no raw record values; compact and focus fields only): {json.dumps(_authoring_profile_summary(catalog, focus_fields=focus_fields), sort_keys=True, separators=(',', ':'))}"""
     reply = chat.reply([{"role": "user", "content": prompt}])
     try:
         proposal = OntologyProposal.model_validate(_json_object(reply))
@@ -173,6 +208,12 @@ Source catalog and sampled statistics (no raw record values; focus fields only):
             outside = sorted({f"{entity.source_table}.{mapping.source_field}"
                 for entity in proposal.entities for mapping in entity.fields.values()
                 if f"{entity.source_table}.{mapping.source_field}" not in allowed})
+            outside.extend(sorted({f"{entity.source_table}.{source_field}"
+                for measure in proposal.derived_measures
+                for entity in proposal.entities if entity.entity_id == measure.entity_id
+                for source_field in measure.source_fields
+                if f"{entity.source_table}.{source_field}" not in allowed}))
+            outside = sorted(set(outside))
             if outside:
                 raise OntologyProposalError("proposal used source fields outside the authoring focus: "
                                             + ", ".join(outside))
@@ -206,6 +247,22 @@ def validate_proposal(proposal: OntologyProposal, catalog: SourceCatalog) -> dic
                 raise OntologyProposalError(f"{entity.entity_id}.{semantic} maps to an unknown source field")
             if not mapping.evidence.strip():
                 raise OntologyProposalError(f"{entity.entity_id}.{semantic} lacks mapping evidence")
+    measure_ids: set[str] = set()
+    for measure in proposal.derived_measures:
+        entity = entities.get(measure.entity_id)
+        if entity is None:
+            raise OntologyProposalError(f"derived measure {measure.measure_id} references an unknown entity")
+        if measure.measure_id in measure_ids:
+            raise OntologyProposalError("derived measure identifiers must be unique")
+        measure_ids.add(measure.measure_id)
+        mapped_fields = {mapping.source_field for mapping in entity.fields.values()}
+        unknown = sorted(set(measure.source_fields) - mapped_fields)
+        if unknown:
+            raise OntologyProposalError(
+                f"derived measure {measure.measure_id} references unmapped physical source fields: "
+                + ", ".join(unknown))
+        if not measure.evidence.strip():
+            raise OntologyProposalError(f"derived measure {measure.measure_id} lacks source evidence")
     cardinalities: dict[str, str] = {}
     seen_hypotheses: set[str] = set()
     for relation in proposal.relationships:

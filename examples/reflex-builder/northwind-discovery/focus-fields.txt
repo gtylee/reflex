@@ -1,0 +1,14 @@
+customers.CustomerID
+orders.OrderID
+orders.CustomerID
+orders.EmployeeID
+orders.ShipVia
+order_details.OrderID
+order_details.ProductID
+order_details.UnitPrice
+order_details.Quantity
+order_details.Discount
+products.ProductID
+products.SupplierID
+suppliers.SupplierID
+shippers.ShipperID

@@ -67,12 +67,13 @@ class RelationshipHypothesis(FrozenRecord):
     target_distinct: int
     target_unique_rate: float
     name_similarity: bool
+    type_compatibility: str = "unrecorded_legacy"
     status: str = "hypothesis_only"
     evidence: str
 
 
 class SourceCatalog(FrozenRecord):
-    schema_version: str = "reflex.source-catalog.v1"
+    schema_version: str = "reflex.source-catalog.v2"
     source_fingerprint: str
     tables: tuple[TableProfile, ...]
     relationship_hypotheses: tuple[RelationshipHypothesis, ...]
@@ -133,6 +134,24 @@ def _has_key_suffix(value: str) -> bool:
     split_case = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", value)
     name = re.sub(r"[^a-z0-9]+", "_", split_case.casefold()).strip("_")
     return bool(re.search(r"(?:^|_)(?:id|key|code|ref|reference)$", name))
+
+
+def _type_compatibility(left: ColumnProfile, right: ColumnProfile) -> str | None:
+    """Classify representations that can be compared without calling them equivalent.
+
+    Numeric-to-string comparisons are intentionally allowed only when at least
+    one side is explicitly key-like, since exported numeric keys often change
+    representation. They remain overlap hypotheses, never semantic facts.
+    """
+    if left.inferred_type == right.inferred_type and left.inferred_type != "unknown":
+        return "same_inferred_type"
+    numeric = {"integer", "number"}
+    if left.inferred_type in numeric and right.inferred_type in numeric:
+        return "numeric_representation"
+    if {left.inferred_type, right.inferred_type} <= {"string", "categorical", "integer", "number"}:
+        if left.primary_key_candidate or right.primary_key_candidate or _has_key_suffix(left.name) or _has_key_suffix(right.name):
+            return "identifier_representation"
+    return None
 
 
 def _infer_type(values: list[Any]) -> tuple[str, int, tuple[str, ...]]:
@@ -318,9 +337,12 @@ def _hypotheses(tables: list[TableProfile], values_by_table: dict[str, dict[str,
                     target_unique = len(right_set) / len(right_vals)
                     source_unique = profiles[(source.name, left.name)].uniqueness_ratio
                     name_match = _normalize_name(left.name) == _normalize_name(right.name)
-                    keyish = _has_key_suffix(left.name) or _has_key_suffix(right.name)
+                    keyish = (_has_key_suffix(left.name) or _has_key_suffix(right.name)
+                              or profiles[(source.name, left.name)].primary_key_candidate
+                              or profiles[(target.name, right.name)].primary_key_candidate)
                     is_declared = (source.name, left.name, target.name, right.name) in declared
-                    if not is_declared and (not keyish or not name_match):
+                    type_compatibility = _type_compatibility(left, right)
+                    if not is_declared and (not keyish or not type_compatibility):
                         continue
                     if target_unique >= .95 and coverage >= .8:
                         cardinality = "one-to-one" if source_unique >= .95 else "many-to-one"
@@ -333,6 +355,7 @@ def _hypotheses(tables: list[TableProfile], values_by_table: dict[str, dict[str,
                                 f"target value coverage {target_coverage:.3f}; "
                                 f"target uniqueness {len(right_set)}/{len(right_vals)}; "
                                 f"field-name bases {'match' if name_match else 'do not match'}; "
+                                f"type compatibility={type_compatibility or 'declared-schema-only'}; "
                                 f"declared database foreign key={is_declared}")
                     candidates.append(RelationshipHypothesis(hypothesis_id=hypothesis_id,
                         from_table=source.name, from_field=left.name, to_table=target.name, to_field=right.name,
@@ -341,6 +364,7 @@ def _hypotheses(tables: list[TableProfile], values_by_table: dict[str, dict[str,
                         target_match_rate=round(target_coverage, 6),
                         target_non_null=len(right_vals), target_distinct=len(right_set),
                         target_unique_rate=round(target_unique, 6), name_similarity=name_match,
+                        type_compatibility=type_compatibility or "declared_schema",
                         evidence=evidence))
     return tuple(sorted(candidates, key=lambda item: item.hypothesis_id))
 
@@ -393,11 +417,12 @@ def profile_sources(paths: list[str | Path], *, sample_limit: int = 5000) -> Sou
     tables.sort(key=lambda item: item.name)
     hypotheses = _hypotheses(tables, values_by_table, tuple(declared_fks))
     fingerprint_input = {"sources": sorted(source_descriptors, key=lambda item: item["name"]),
-                         "sample_limit": sample_limit, "schema_version": "reflex.source-catalog.v1"}
+                         "sample_limit": sample_limit, "schema_version": "reflex.source-catalog.v2"}
     source_fingerprint = hashlib.sha256(json.dumps(fingerprint_input, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     catalog = SourceCatalog(source_fingerprint=source_fingerprint, tables=tuple(tables),
         relationship_hypotheses=hypotheses,
-        profile_policy=(f"Deterministic first {sample_limit} rows per source; key/name/overlap evidence only. "
+        profile_policy=(f"Deterministic first {sample_limit} rows per source; name, type-compatibility, "
+                        "key, and overlap evidence only. "
                         "Relationships are unverified hypotheses, not semantic facts."))
     return SourceBundle(catalog=catalog, rows_by_table=raw)
 

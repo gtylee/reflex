@@ -29,7 +29,20 @@ uv run reflex ontology profile \
   --sample-limit 100000
 ```
 
-For semantic authoring, use `reflex ontology interpret` with the same six files and a narrowly scoped goal. The actual bounded Luna prompts and outcomes from this run are described in [RESULTS.md](RESULTS.md); the model did not produce a validated candidate, so no approval or scoring step is offered as if it had succeeded.
+For semantic authoring, use `reflex ontology interpret` with the same six files, the [focused field list](focus-fields.txt), and [source context](authoring-context.txt). Physical columns are mapped under entity fields; calculated quantities belong in a separate typed `derived_measures` list that refers to mapped physical columns and contains only a non-executable explanation. See [RESULTS.md](RESULTS.md) for the bounded Luna attempt; it asked for clarification, so no candidate was staged or approved.
+
+After authoring, compare measured many-to-one candidates against the independent foreign-key list transcribed from the pinned SQL. This evaluator is post-authoring only; do not pass its gold link list to Luna:
+
+```bash
+uv run python examples/reflex-builder/northwind-discovery/evaluate_relationship_candidates.py \
+  --source /tmp/reflex-northwind-data/customers.csv \
+  --source /tmp/reflex-northwind-data/orders.csv \
+  --source /tmp/reflex-northwind-data/order_details.csv \
+  --source /tmp/reflex-northwind-data/products.csv \
+  --source /tmp/reflex-northwind-data/suppliers.csv \
+  --source /tmp/reflex-northwind-data/shippers.csv \
+  --output /tmp/northwind-candidate-evaluation.json
+```
 
 ## What to notice
 
@@ -42,5 +55,8 @@ For semantic authoring, use `reflex ontology interpret` with the same six files 
 ## Files
 
 - `prepare_sample.py`: small SQL sample extractor; field allowlist is explicit near the top.
+- `evaluate_relationship_candidates.py`: deterministic post-authoring precision/recall comparison against independently documented foreign keys.
+- `focus-fields.txt` and `authoring-context.txt`: the focused, value-free Luna inputs. The link reference is not included.
+- `candidate-evaluation.json`: measured Northwind comparison from this run.
 - `RESULTS.md`: measured run, relationship evidence, Luna output/rejections, and limits.
 - `../../../tests/test_northwind_prepare_sample.py`: extraction and privacy-minimization checks.

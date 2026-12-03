@@ -1,5 +1,7 @@
 import csv
+import importlib.util
 import json
+from pathlib import Path
 import sqlite3
 
 import pytest
@@ -131,6 +133,87 @@ def test_pascal_case_identifier_names_produce_relationship_hypotheses(tmp_path):
                     if item.hypothesis_id == "rel:orders.CustomerID->parties.CustomerID")
     assert relation.proposed_cardinality == "many-to-one"
     assert relation.source_match_rate == 1.0
+
+
+def test_differently_named_identifier_overlap_surfaces_numeric_false_candidates(tmp_path):
+    orders = tmp_path / "orders.csv"
+    orders.write_text("ShipVia\n1\n2\n3\n1\n2\n", encoding="utf-8")
+    paths = [orders]
+    for table, field in (("shippers", "ShipperID"), ("products", "ProductID"),
+                         ("suppliers", "SupplierID")):
+        path = tmp_path / f"{table}.csv"
+        path.write_text(f"{field}\n1\n2\n3\n", encoding="utf-8")
+        paths.append(path)
+    bundle = profile_sources(paths)
+    candidates = [h for h in bundle.catalog.relationship_hypotheses
+        if h.from_table == "orders" and h.from_field == "ShipVia"
+        and h.proposed_cardinality == "many-to-one"]
+    actual = {h.to_table: h.to_field for h in candidates}
+    # Independent schema gold says only the Shippers match is a declared link;
+    # numeric overlap also creates two false candidates with perfect coverage.
+    gold = {("shippers", "ShipperID")}
+    predicted = {(h.to_table, h.to_field) for h in candidates}
+    precision = len(predicted & gold) / len(predicted)
+    recall = len(predicted & gold) / len(gold)
+    assert actual == {"products": "ProductID", "shippers": "ShipperID", "suppliers": "SupplierID"}
+    assert precision == pytest.approx(1 / 3)
+    assert recall == 1.0
+    assert all(h.source_match_rate == 1.0 and h.target_unique_rate == 1.0 for h in candidates)
+    assert all(h.type_compatibility == "identifier_representation" for h in candidates)
+
+
+def test_northwind_post_authoring_evaluator_reports_precision_recall(tmp_path):
+    evaluator_path = (Path(__file__).parents[1]
+        / "examples/reflex-builder/northwind-discovery/evaluate_relationship_candidates.py")
+    spec = importlib.util.spec_from_file_location("northwind_candidate_evaluator", evaluator_path)
+    assert spec and spec.loader
+    evaluator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(evaluator)
+    orders = tmp_path / "orders.csv"
+    orders.write_text("ShipVia,CustomerID\n1,C1\n2,C2\n3,C3\n1,C1\n2,C2\n", encoding="utf-8")
+    customers = tmp_path / "customers.csv"
+    customers.write_text("CustomerID\nC1\nC2\nC3\n", encoding="utf-8")
+    sources = [orders, customers]
+    for table, field in (("shippers", "ShipperID"), ("products", "ProductID"),
+                         ("suppliers", "SupplierID")):
+        path = tmp_path / f"{table}.csv"
+        path.write_text(f"{field}\n1\n2\n3\n", encoding="utf-8")
+        sources.append(path)
+    result = evaluator.evaluate([str(path) for path in sources])
+    assert result["candidate_count"] == 4
+    assert result["true_positive_count"] == 2
+    assert result["false_positive_count"] == 2
+    assert result["precision"] == pytest.approx(1 / 2)
+    assert result["recall"] == 1.0
+    assert result["all_relationships_remain_hypotheses"] is True
+
+
+def test_derived_measure_is_separate_from_physical_source_fields(tmp_path):
+    from reflex.ontology_discovery import OntologyProposal
+    path = tmp_path / "order_details.csv"
+    path.write_text("UnitPrice,Quantity,Discount\n10,2,0.1\n", encoding="utf-8")
+    catalog = profile_sources([path]).catalog
+    proposal = OntologyProposal.model_validate({
+        "ontology_id": "northwind-test", "ontology_version": "1",
+        "entities": [{"entity_id": "order_line", "label": "Order line",
+            "source_table": "order_details", "table_evidence": "Source row records line data.",
+            "fields": {
+                "unit_price": {"source_field": "UnitPrice", "meaning": "Recorded unit price", "evidence": "Physical source column."},
+                "quantity": {"source_field": "Quantity", "meaning": "Recorded item quantity", "evidence": "Physical source column."},
+                "discount": {"source_field": "Discount", "meaning": "Recorded discount ratio", "evidence": "Physical source column."}}}],
+        "derived_measures": [{"measure_id": "extended_line_price", "entity_id": "order_line",
+            "label": "Extended line price", "source_fields": ["UnitPrice", "Quantity", "Discount"],
+            "formula_description": "UnitPrice times Quantity times one minus Discount.",
+            "evidence": "Documented by the source sample's extended-price view."}],
+        "relationships": [], "open_questions": []})
+    validate_proposal(proposal, catalog)
+    assert proposal.derived_measures[0].source_fields == ("UnitPrice", "Quantity", "Discount")
+    invalid = proposal.model_dump(mode="json")
+    invalid["entities"][0]["fields"]["extended_line_price"] = {
+        "source_field": "line_value", "meaning": "Calculated line amount", "evidence": "derived"}
+    invalid["derived_measures"] = []
+    with pytest.raises(OntologyProposalError, match="unknown source field"):
+        validate_proposal(OntologyProposal.model_validate(invalid), catalog)
 
 
 def test_numeric_taxonomy_codes_are_categorical_and_numeric_ids_are_strings(tmp_path):

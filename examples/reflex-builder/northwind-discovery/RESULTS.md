@@ -58,3 +58,31 @@ Across these three calls: 56,425 prompt tokens, 4,713 completion tokens, and 118
 See [README.md](README.md) for download, extraction, profile, and authoring commands. The tested extractor only writes an explicit field allowlist. The CSV and run workspaces under `reports/reflex-experiments/northwind-discovery/` are local run artifacts and are not required for reproduction.
 
 This run does not claim generalized retail semantics, anomaly detection, production performance, or successful ontology approval. It demonstrates full-sample relational profiling, a concrete fan-out hazard, a known alias false negative, and typed rejection of a model-generated field that does not exist in the source.
+
+## Focused follow-up: typed aliases and derived measures
+
+The source profile now records a type-compatibility basis for each overlap hypothesis. Identically named/inferred types are distinguished from identifier-representation comparisons (for example integer `ShipVia` versus string `ShipperID`). A cross-type comparison is allowed only when one side is key-like or a primary-key candidate. It remains an unverified hypothesis. The catalog fingerprint/schema was advanced to v2 for this evidence change; legacy hypothesis records can still load with an `unrecorded_legacy` type basis.
+
+The relationship evaluator ran after authoring and compared only many-to-one child-to-parent candidate edges against five independently documented links in the pinned SQL. The table below counts distinct directed field pairs; reverse one-to-many views are excluded so they do not double count a candidate.
+
+| Method | Candidates | Correct documented links | False candidates | Missed documented links | Precision | Recall |
+|---|---:|---:|---:|---:|---:|---:|
+| Same normalized field names | 4 | 4 | 0 | 1 | 100% | 80% |
+| Expanded compatible-type + key/uniqueness + overlap candidates | 11 | 5 | 6 | 0 | 45.5% | 100% |
+
+The expanded search recovered the missing documented shipper link. It also surfaced six false candidates, including `Orders.ShipVia → Products.ProductID`, `Orders.ShipVia → Suppliers.SupplierID`, and `Order Details.Quantity → Products.ProductID`. Some have complete source inclusion and a unique target, showing why type/uniqueness/overlap can find candidates but cannot establish meaning. This increase in recall comes with a substantial precision cost; every result stays a hypothesis behind the existing human approval gate. Full per-candidate rates and type/name evidence are in [candidate-evaluation.json](candidate-evaluation.json).
+
+### Physical fields versus derived measures
+
+`OntologyProposal` now has a separate typed `derived_measures` section. Each measure names an entity, references one or more already mapped physical columns, records a plain-language formula description and evidence, and is not executable. Validation rejects a derived label such as `line_value` when it is incorrectly placed in `fields[].source_field`; the documented line calculation can instead be represented separately with the physical order-line columns as inputs. There is no automatic calculation or execution path.
+
+### One bounded Luna attempt
+
+The focused authoring input contained profile aggregates, candidate IDs and compatibility metrics, and trusted formula context. It withheld the independently documented FK list and all raw rows/IDs. Codex CLI `gpt-6-luna` completed one call (19,310 prompt tokens, 1,833 completion tokens, 45.1 seconds). It correctly did not choose among the numeric overlaps and asked:
+
+1. Whether `orders.EmployeeID` refers to an entity outside the supplied tables, since its overlap with product and supplier identifiers does not settle the meaning.
+2. Whether `orders.ShipVia` is intended to identify `shippers.ShipperID`, since the observed complete overlap alone does not prove the semantic mapping.
+
+The response passed the typed proposal shape but REFLEX stopped at the model's open questions, before source-field/derived-measure semantic validation. Therefore the run does not establish that Luna's unreviewed measure mapping would pass validation. REFLEX staged no candidate. That is the exact blocker: the authoring set omits the employee dimension, and the authoring context deliberately withholds the independent FK declaration needed to resolve the shipper alias. No second model call was made. The post-authoring evaluator then confirmed which candidate is documented by the SQL; this gold was not used to force or approve the Luna proposal.
+
+The follow-up adds regression coverage for three overlapping numeric-looking target keys (one documented relationship, two false matches) and for keeping a formula separate from source-field mappings. Focused and full-suite test results are reported in the task completion note.
