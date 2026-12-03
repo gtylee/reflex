@@ -76,21 +76,29 @@ usage is not a monetary cost estimate.
 ## Observed synthetic run
 
 The pinned library returns 2 tables, 7 columns, and 1 source foreign key. The
-real-Luna smoke on 2026-12-03 was **not successful**: Luna/CLI returned
-responses that the typed authoring gate rejected, and no candidate was staged
-or approved. Failure reports are written as `authoring-rejection.json` and
-include provider/model, exit status, latency, and token usage when the CLI
-reports it. Do not treat the test-double replay below as evidence of Luna
-mapping quality.
+real Luna run on 2026-12-03 succeeded after earlier bounded proposals were
+rejected by the typed evidence gate. The successful call used `gpt-6-luna`
+through Codex CLI 0.171.0-alpha.13.2 in 22.962 seconds, with 16,066 prompt and
+510 completion tokens reported. The CLI does not provide monetary cost, so
+none is inferred. Rejected attempts write `authoring-rejection.json` with
+provider/model, exit status, latency, and token usage when available.
 
-The end-to-end test uses the deterministic provider double to exercise the
-full approval and holdout path against the real pinned metadata extractor. It
-compares that typed mapping with the independent manual reference on field
-mapping, relationship semantics, exact SQL, query rows, and holdout Reaction
-decisions. A separate independent customer/order schema test checks correct
-one-to-many direction and rejects an unsupported join. These are integration
-checks, not model quality results or measured anomaly accuracy. A changed or
-ambiguous source requires clarification; the demo does not guess.
+Luna's field mapping, join semantics, generated SQL, all 32 query rows, and
+all 8 holdout Reaction decisions exactly matched the independent manual
+reference. REFLEX derived the payment-to-account relationship as many-to-one
+from the source keys. After separate approval, the holdout routed `pay-024`,
+`pay-026`, and `pay-031` for review (3 of 8); the other 5 were not flagged.
+Runtime used 0 model calls and enabled no external actions. This is a synthetic
+mapping/replay demonstration, not measured anomaly accuracy or evidence of
+production performance. NVIDIA's semantic compiler was not run.
+
+The end-to-end test uses a deterministic provider double to exercise the full
+approval and holdout path against the real pinned metadata extractor. A
+separate independent customer/order schema test checks correct one-to-many
+direction and rejects an unsupported join. Tests also verify that changed
+ontology versions fail stale binding and that unapproved candidates cannot be
+scored. These checks do not turn the synthetic holdout into a measure of
+real-world anomaly accuracy.
 
 ## Tests
 
