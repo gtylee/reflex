@@ -46,7 +46,7 @@ uv run pytest tests/test_workbench_resilience.py tests/test_workbench.py -q
 
 It exercises payment, taxi (when the local NAB source is installed), and saved portfolio-news flows; a process stop/restart; exact duplicate and conflicting-ID behavior; late/reordered replay; an unapproved revision rollback to the saved approved version; and scoring from an approved typed config while the conversational provider is unavailable. Synthetic results remain review-only. A staged revision can be rejected from the UI; rejection restores the prior saved policy and keeps the rejection in the governance record.
 
-These earlier checks do not establish cross-machine identity, production throughput, crash consistency for arbitrary storage failures, live feed completeness, or production service availability. The news watcher is a local shadow reviewer and can poll an installed read-only source, but the tests do not assert a live provider was reachable.
+These checks do not establish cross-machine identity, production capacity, crash consistency for arbitrary storage failures, live feed completeness, or production service availability. The news watcher is a local shadow reviewer and can poll an installed read-only source, but saved-data detector runs do not assert a live provider was reachable.
 
 ## Local users and permissions
 
@@ -75,6 +75,34 @@ uv run reflex workbench-soak --events 25000 --workers 2 --seconds 5 \
 The command opens DuckDB strictly read-only, copies source facts into a temporary SQLite database, starts two independent writer processes, retries the same IDs for the requested duration, reopens the database, and replays the committed rows in event-time/ID order. It reports the source hash and row count, accepted unique rows, duplicate retries, errors, ingestion and replay rates, replay digest, worker memory high-water marks, and restart continuity. The default input is the saved synthetic payment JSONL sample. No network or external actions are used.
 
 On the local saved portfolio-news ledger on 3 December 2026, the 25,000-row, 5-second run completed with 25,000 unique rows, 2,700,000 duplicate retries, zero errors, 4,567 unique insertions/s, about 493,220 duplicate retries/s, a 0.00367-second replay, and restart continuity. Each worker's peak resident memory was about 115 MB. The replay digest was `ec9b776132b39603bf867f12fa87da858cbf91400acd4473e3e21fb4c1921cd9`. These are measurements of local SQLite ingestion and replay, not detector scoring throughput or live-market capacity.
+
+## Approved detector scoring soak
+
+Measure the approved lenses, their evidence writes, and duplicate replay separately from the SQLite writer soak:
+
+```bash
+uv run reflex workbench-detector-soak
+```
+
+By default the command uses the saved synthetic payment sample, the saved local portfolio-news ledger, and the local NYC taxi NAB CSV. Each profile is fitted from its supported training inputs, explicitly approved as a review-only Reaction, and scored through its registered deterministic function. The news ledger is copied before replay; the source file is not modified. Results and evidence are written to temporary local ledgers, reopened, and checked for exact duplicate replay. No network calls, model calls during scoring, or external actions occur. Use `--profiles payment news taxi` to select profiles; `builder-news` selects the synthetic news Builder sample instead of saved portfolio news.
+
+The report includes source, Reaction, decision, and evidence SHA-256 digests, events scored, review yield, end-to-end score-and-persist throughput, detector-call latency, per-profile process peak memory, errors, evidence counts after reopening, and duplicate replay matches. Review yield is the fraction flagged for human attention, not precision or accuracy. Payment and Builder-news examples are synthetic. NYC taxi holdout observations are NAB anomaly windows without independent point labels. The saved finance-news replay is not expert adjudication. These sample sizes and a local run do not establish sustained production capacity. Run the acceptance pack with:
+
+On the saved local inputs on 3 December 2026, the measured result was:
+
+| Profile | Rows scored | Review flags (yield) | Score + persistence | Detector p95 | Peak memory | Duplicate replays |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Payment sample | 25 | 1 (4.00%) | 207.81 events/s | 0.090 ms | 114.6 MB | 25/25 |
+| Portfolio news | 55 | 4 (7.27%) | 316.87 events/s | 0.538 ms | 118.9 MB | 55/55 |
+| NYC taxi holdout | 4,416 | 628 (14.22%) | 218.88 events/s | 0.068 ms | 323.6 MB | 4,416/4,416 |
+
+Throughput includes writing each decision and event/finding pair to the temporary local ledgers. Detector latency measures just the registered function call. These are one-shot local measurements; the low row counts for payment and news make their throughput especially noisy. The yield is not a measure of anomaly correctness.
+
+```bash
+uv run pytest tests/test_workbench_detector_soak.py tests/test_workbench.py tests/test_workbench_resilience.py -q
+```
+
+The Workbench home page explains the event-source → lens → Reaction → reviewer → feedback/replay path and distinguishes design, approval, and runtime. Agent cards display only counts from saved replay reports; detail views retain evidence, governance, approval, and revision controls.
 
 Run the focused access and concurrency suite with:
 

@@ -32,9 +32,9 @@ The news demo uses synthetic data and a local simulated publisher. The discovery
 
 The [portfolio news watcher](docs/news-watch.md) reads six public finance feeds through MCP and writes a ranked manager brief with source links, signed holding weights, shared factor exposures and review questions. After the one-time setup, run a single poll or add `--interval 900` for continuous monitoring.
 
-For one local UI to create, replay, approve, and manage review-only agents, run `uv run reflex workbench`. It brings together the existing finance-news shadow workflow, synthetic payment/news Builder, and installed NYC taxi NAB adapter. See the [REFLEX Workbench guide](docs/workbench.md) for setup and limits.
+For one local UI to create, replay, approve, and manage review-only agents, run `uv run reflex workbench`. The home page shows the event source → lens → Reaction → reviewer → feedback/replay flow and separates design from explicit approval and deterministic runtime. It brings together the existing finance-news shadow workflow, synthetic payment/news Builder, and installed NYC taxi NAB adapter. See the [REFLEX Workbench guide](docs/workbench.md) for setup and limits.
 
-The Workbench provisions local admin/reviewer/reader tokens on first launch and stores scoped state and audit history in SQLite. To run the two-worker saved-data soak, use `uv run reflex workbench-soak --events 25000 --workers 2 --seconds 5 --source .reflex-news-watch/events.duckdb`.
+The Workbench provisions local admin/reviewer/reader tokens on first launch and stores scoped state and audit history in SQLite. `reflex workbench-soak` measures concurrent SQLite storage retries. `reflex workbench-detector-soak` measures approved deterministic scoring, evidence persistence, latency, memory, review yield, restart, and duplicate replay on saved payment, finance-news, and NYC taxi samples. Neither run has external actions; review yield is not accuracy. See the guide for measured results and limitations.
 
 ```bash
 uv run --extra news reflex news-watch --portfolio examples/news-watch/portfolio.json
