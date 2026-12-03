@@ -110,7 +110,7 @@ def _json_object(text: str) -> dict[str, Any]:
                         return result
                     last_error = ValueError("proposal root must be an object")
                     break
-    reason = "Luna response did not contain one JSON ontology proposal"
+    reason = "model response did not contain one JSON ontology proposal"
     if isinstance(last_error, json.JSONDecodeError):
         reason += f" (invalid JSON at line {last_error.lineno}, column {last_error.colno})"
     raise OntologyProposalError(reason) from last_error
@@ -118,7 +118,7 @@ def _json_object(text: str) -> dict[str, Any]:
 
 def author_proposal(catalog: SourceCatalog, *, goal: str, clarification: str = "",
                     model: Any | None = None) -> tuple[OntologyProposal, dict[str, Any]]:
-    """Ask Luna once to assign semantic meaning to evidence-backed source fields."""
+    """Ask the configured chat provider to map evidence-backed source fields."""
     if not goal.strip() or len(goal) > 2000:
         raise ValueError("goal must contain 1 to 2000 characters")
     chat = model or CodexCliChat(max_calls=1, timeout=180)
@@ -141,7 +141,7 @@ Source catalog and sampled statistics (no raw record values): {json.dumps(profil
     except ValidationError as error:
         problems = ", ".join(".".join(map(str, item["loc"])) + ":" + item["type"]
                               for item in error.errors(include_input=False))
-        rejected = OntologyProposalError("Luna proposal failed its typed schema at " + problems)
+        rejected = OntologyProposalError("model proposal failed its typed schema at " + problems)
         setattr(rejected, "provider_metadata", chat.provider_metadata() if hasattr(chat, "provider_metadata") else None)
         raise rejected from error
     if proposal.open_questions:

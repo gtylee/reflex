@@ -192,3 +192,24 @@ def test_actual_reflex_cli_prepare_approve_and_score_without_runtime_model_calls
     trade.write_text(json.dumps(changed) + "\n" + "\n".join(trade.read_text().splitlines()[1:]) + "\n")
     with pytest.raises(OntologyProposalError, match="source files or schema changed"):
         assert_candidate_fresh(json.loads((workspace / "candidate.json").read_text()), profile_sources([trade, parties]).catalog)
+
+
+def test_reflex_cli_selects_optional_openai_provider_and_model(tmp_path, monkeypatch, capsys):
+    import reflex.ontology_cli as ontology_cli
+    trade, parties = _write_trade_sources(tmp_path)
+    gold = _gold_from_catalog(profile_sources([trade, parties]).catalog)
+    selected = {}
+
+    def provider_factory(**kwargs):
+        selected.update(kwargs)
+        return FakeLuna(gold)
+
+    monkeypatch.setattr(ontology_cli, "OpenAIResponsesChat", provider_factory)
+    workspace = tmp_path / "openai-run"
+    assert reflex_main(["ontology", "prepare", "--source", str(trade), "--source", str(parties),
+        "--goal", "Review unusually large trade amounts with counterparty context.",
+        "--workspace", str(workspace), "--signal-entity", "trade", "--provider", "openai",
+        "--model", "test-openai-model"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert selected == {"model": "test-openai-model", "max_calls": 1, "timeout": 90}
+    assert report["provider_metadata"]["provider"] == "deterministic-test-double"

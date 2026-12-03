@@ -78,6 +78,42 @@ approved deterministic Reaction with no model calls or external actions. The
 evidence ledger stores the source row ID, event ID, relationship hypothesis,
 observation, and Reaction run.
 
+## Optional OpenAI API author
+
+Codex CLI Luna remains the default author. To use the optional OpenAI Responses
+API provider, make `OPENAI_API_KEY` available in the process environment and
+add `--provider openai`. Its default model is `gpt-6.2-sol`; choose another
+supported API model with `--model` or `REFLEX_OPENAI_MODEL`.
+
+```bash
+uv run reflex ontology prepare \
+  --source examples/reflex-builder/ontology-discovery/data/trades.jsonl \
+  --source examples/reflex-builder/ontology-discovery/data/counterparties.csv \
+  --goal "Review unusually large USD trades with counterparty context." \
+  --signal-entity trade --provider openai \
+  --reference examples/reflex-builder/ontology-discovery/gold-ontology.json \
+  --workspace /tmp/reflex-trade-ontology-openai \
+  --clarification "Use amount_usd, occurred_at, and trade_id; the observed counterparty join is a hypothesis requiring reviewer approval."
+```
+
+The API request is limited to one call, 90 seconds, and 4,000 output tokens. It
+sends the goal, clarification, field names, profile statistics, and join
+hypothesis metadata, but no raw record values or local file paths. It requests
+JSON output, enables no tools, disables response storage, and validates the
+ontology locally before staging. The API key is read from the environment and
+is never written into the workspace or report. Held-out scoring remains
+deterministic and makes no API calls. See the official
+[Responses API quickstart](https://platform.openai.com/overview) for API and
+model details.
+
+The first live API smoke attempt on 3 December 2026 was rejected with HTTP
+401 in 0.289 seconds. No proposal was staged and the response provided no
+token usage, so there is no OpenAI-vs-Luna output comparison yet. The
+credential or account cause cannot be distinguished safely from the response
+metadata alone; no secret was inspected or changed. Mocked provider and CLI
+tests cover successful structured output and model selection. The Luna result
+below remains the only successful live authoring comparison for this sample.
+
 The approval authorizes a local review-only workflow; it does not make the
 sampled join a verified business fact. This example demonstrates metadata
 profiling, proposal validation, approval, and replay, not anomaly precision or
@@ -114,4 +150,5 @@ uv run pytest tests/test_ontology_discovery.py -q
 The tests cover all three file representations (CSV, JSON, JSONL), SQLite,
 null/type/key/time/unit evidence, both one-to-many directions, source-only join
 validation, prompt redaction, explicit approval, stale invalidation, and the
-runtime's zero-model-call boundary.
+runtime's zero-model-call boundary. Provider tests simulate successful OpenAI
+Responses API output, token accounting, call limits, and redacted HTTP errors.

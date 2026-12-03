@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from reflex.chat_providers import CodexCliChat, CodexProviderError
+from reflex.chat_providers import CodexCliChat, CodexProviderError, OpenAIResponsesChat
 
 
 def fake_cli(tmp_path):
@@ -113,3 +113,58 @@ def test_codex_provider_rejects_unbounded_or_fractional_limits(tmp_path):
         CodexCliChat(executable=str(executable), max_calls=1.5)
     with pytest.raises(ValueError, match="call budget must be between"):
         CodexCliChat(executable=str(executable), max_calls=11)
+
+
+def test_openai_responses_provider_uses_bounded_json_only_request(monkeypatch):
+    import io
+    from unittest.mock import patch
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key-never-reported")
+    seen = {}
+
+    class Response(io.BytesIO):
+        status = 200
+
+    def open_url(request, timeout):
+        seen["request"] = request
+        seen["timeout"] = timeout
+        payload = {"output_text": '{"ontology_id":"typed"}',
+                   "usage": {"input_tokens": 31, "output_tokens": 8}}
+        return Response(json.dumps(payload).encode())
+
+    with patch("urllib.request.urlopen", open_url):
+        chat = OpenAIResponsesChat(model="test-model", timeout=20, max_calls=1)
+        reply, usage = chat.reply_with_usage([{"role": "user", "content": "Synthetic only"}])
+    assert reply == '{"ontology_id":"typed"}'
+    assert usage == {"prompt_tokens": 31, "completion_tokens": 8}
+    request = seen["request"]
+    body = json.loads(request.data)
+    assert request.full_url == "https://api.openai.com/v1/responses"
+    assert request.get_header("Authorization") == "Bearer test-key-never-reported"
+    assert body["store"] is False and "tools" not in body
+    assert body["text"]["format"]["type"] == "json_object"
+    assert seen["timeout"] == 20
+    metadata = chat.provider_metadata()
+    assert metadata["provider"] == "openai-responses"
+    assert metadata["total_tokens"] == {"prompt_tokens": 31, "completion_tokens": 8}
+    assert "test-key-never-reported" not in json.dumps(metadata)
+    with pytest.raises(CodexProviderError, match="budget exhausted"):
+        chat.reply([{"role": "user", "content": "Second call"}])
+
+
+def test_openai_responses_provider_redacts_http_error_and_requires_key(monkeypatch):
+    from unittest.mock import patch
+    import urllib.error
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    chat = OpenAIResponsesChat()
+    with pytest.raises(CodexProviderError, match="OPENAI_API_KEY is not set"):
+        chat.reply([{"role": "user", "content": "x"}])
+    monkeypatch.setenv("OPENAI_API_KEY", "do-not-print-this")
+    http_error = urllib.error.HTTPError(chat._endpoint, 429, "limited",
+                                       hdrs=None, fp=None)
+    with patch("urllib.request.urlopen", side_effect=http_error):
+        with pytest.raises(CodexProviderError, match="HTTP 429") as error:
+            chat.reply([{"role": "user", "content": "x"}])
+    assert "do-not-print-this" not in str(error.value)
+    assert chat.provider_metadata()["calls"][0]["status"] == "http_error"

@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from reflex.chat_providers import CodexCliChat
+from reflex.chat_providers import CodexCliChat, OpenAIResponsesChat
 from reflex.contracts.reactions import FunctionRef, ReactionDefinition, ReactionNode
 from reflex.core.models.events import NativeEvent, ObservationEvent, stable_id
 from reflex.core.storage import EventStore, StateStore
@@ -279,7 +279,12 @@ def prepare(args: argparse.Namespace, *, model: Any | None = None) -> dict[str, 
         derived(proposal, bundle.catalog)
         provider = saved.get("provider_metadata", {"provider": "saved-proposal", "calls_used": 0})
     else:
-        chat = model or CodexCliChat(max_calls=1, timeout=180)
+        if model is not None:
+            chat = model
+        elif args.provider == "openai":
+            chat = OpenAIResponsesChat(model=args.model, max_calls=1, timeout=args.api_timeout)
+        else:
+            chat = CodexCliChat(model=args.model or "gpt-6-luna", max_calls=1, timeout=180)
         try:
             proposal, provider = author_proposal(bundle.catalog, goal=goal,
                 clarification=args.clarification or "", model=chat)
@@ -474,7 +479,12 @@ def main(argv: list[str] | None = None) -> int:
     prep.add_argument("--workspace", required=True)
     prep.add_argument("--reference", help="independent manual ontology loaded only after Luna authors")
     prep.add_argument("--clarification", default="", help="answer a previous open question and rerun authoring")
-    prep.add_argument("--proposal-file", help="reuse a saved typed Luna proposal without another model call")
+    prep.add_argument("--proposal-file", help="reuse a saved typed ontology proposal without another model call")
+    prep.add_argument("--provider", choices=("codex", "openai"), default="codex",
+        help="authoring model provider (Codex CLI Luna by default; OpenAI API is optional)")
+    prep.add_argument("--model", help="model ID override for the selected provider")
+    prep.add_argument("--api-timeout", type=float, default=90,
+        help="maximum seconds for the optional OpenAI API call (1–300)")
     prep.add_argument("--sample-limit", type=int, default=5000)
     prep.add_argument("--signal-entity", required=True)
     prep.add_argument("--signal-semantic", default="auto", help="semantic field; auto uses a uniquely profiled measure")
