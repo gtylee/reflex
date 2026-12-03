@@ -90,6 +90,17 @@ uv run reflex builder --sample examples/reflex-builder/conversational/payment-ev
 
 The CLI uses Ollama at `http://localhost:11434` by default. Set `REFLEX_OLLAMA_MODEL` and optionally `REFLEX_OLLAMA_URL`; pass `--model deterministic` for an offline walkthrough. The guide, synthetic payment and news files are in [`examples/reflex-builder/conversational/`](examples/reflex-builder/conversational/README.md). Both profiles use the reusable lens-package builder with training-only candidate selection and a chronological calibration review-rate budget. Review the replay and explicitly approve the saved configuration. It emits review observations only and does not perform external actions.
 
+## Compare review plans offline
+
+`reflex lab` compares a locked rule, constrained LLM mapping, constrained lens selection, and an explicitly labeled free-form test double on the same held-out synthetic event IDs. The report includes clean, feature-shift, wording-shift, source-mix, and missing-field cases; labels remain evaluator-only until predictions freeze.
+
+```bash
+uv run reflex lab --sample examples/reflex-builder/conversational/payment-events.jsonl \
+  --domain payment-exception --model deterministic --out reflex-lab-report.json
+```
+
+Use `--model ollama` for local mapping and selection calls. Token usage is reported as unavailable when the local API does not supply metering. The harness does not compare a deployable general-purpose agent and does not enable tools or external actions.
+
 ## Code map
 
 | Location | What it contains |
