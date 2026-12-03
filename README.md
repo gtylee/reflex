@@ -34,6 +34,8 @@ The [portfolio news watcher](docs/news-watch.md) reads six public finance feeds 
 
 For one local UI to create, replay, approve, and manage review-only agents, run `uv run reflex workbench`. It brings together the existing finance-news shadow workflow, synthetic payment/news Builder, and installed NYC taxi NAB adapter. See the [REFLEX Workbench guide](docs/workbench.md) for setup and limits.
 
+The Workbench provisions local admin/reviewer/reader tokens on first launch and stores scoped state and audit history in SQLite. To run the two-worker saved-data soak, use `uv run reflex workbench-soak --events 25000 --workers 2 --seconds 5 --source .reflex-news-watch/events.duckdb`.
+
 ```bash
 uv run --extra news reflex news-watch --portfolio examples/news-watch/portfolio.json
 ```

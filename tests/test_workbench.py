@@ -3,8 +3,10 @@
 from http.server import ThreadingHTTPServer
 from contextlib import closing
 import json
+import multiprocessing
 import threading
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 import pytest
 
@@ -12,14 +14,18 @@ from reflex import workbench
 from reflex.core.storage import EventStore
 from reflex.news_watch.source import source_event
 
+API_TOKEN = ""
+
 
 @pytest.fixture
 def local_ui(monkeypatch, tmp_path):
+    global API_TOKEN
     monkeypatch.setattr(workbench, "WORKBENCH_DIR", tmp_path / "workbench")
     monkeypatch.setattr(workbench, "WATCH_HISTORY", tmp_path / "no-history")
     with workbench._LOCK:
         workbench._AGENTS.clear()
         workbench._SESSIONS.clear()
+    API_TOKEN = workbench._store().bootstrap_admin()[1]
     server = ThreadingHTTPServer(("127.0.0.1", 0), workbench.Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -33,15 +39,33 @@ def local_ui(monkeypatch, tmp_path):
 
 
 def get(base, path):
-    with urlopen(base + path, timeout=10) as response:
+    with urlopen(Request(base + path, headers={"Authorization": f"Bearer {API_TOKEN}"}), timeout=10) as response:
         return response.status, response.headers, response.read()
 
 
-def post(base, path, payload):
+def get_as(base, path, token):
+    with urlopen(Request(base + path, headers={"Authorization": f"Bearer {token}"}), timeout=10) as response:
+        return response.status, response.headers, response.read()
+
+
+def post(base, path, payload, token=None):
     request = Request(base + path, data=json.dumps(payload).encode(),
-                      headers={"Content-Type": "application/json"}, method="POST")
+                      headers={"Content-Type": "application/json", "Authorization": f"Bearer {token or API_TOKEN}"}, method="POST")
     with urlopen(request, timeout=20) as response:
         return response.status, json.loads(response.read())
+
+
+def _serve_shared_workbench(directory, ready, stop):
+    workbench.WORKBENCH_DIR = type(workbench.ROOT)(directory)
+    workbench._STORES.clear()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), workbench.Handler)
+    server.timeout = .2
+    ready.put(server.server_port)
+    try:
+        while not stop.is_set():
+            server.handle_request()
+    finally:
+        server.server_close()
 
 
 def test_workbench_payment_journey_stages_reviews_approves_scores_and_revises(local_ui):
@@ -186,5 +210,74 @@ def test_workbench_rejected_revision_restores_approved_version(local_ui):
     assert rejected["agent"]["version"] == "v1"
     assert rejected["agent"]["status"] == "approved"
     assert rejected["feedback"]["status"] == "rejected"
-    session = workbench._restore_session(workbench._restore_agent(agent_id))
-    assert session.score_new(event) == original
+    rerun = post(local_ui, f"/api/agents/{agent_id}/score", {"event": event})[1]
+    assert rerun["result"] == original and rerun["duplicate"] is True
+
+
+def test_local_identity_roles_scope_agents_and_dedupe_decisions(local_ui):
+    _, reviewer = post(local_ui, "/api/users", {"user_id": "alice", "role": "reviewer"})
+    _, reader = post(local_ui, "/api/users", {"user_id": "bob", "role": "reader"})
+    _, owned = post(local_ui, "/api/agents", {
+        "profile": "payment-exception", "name": "Alice private agent",
+        "goal": "Review unusually large payment exceptions",
+        "rationale": "Rare values deserve a human check.", "review_rate": .2}, reviewer["token"])
+    agent_id = owned["agent_id"]
+    assert owned["owner_id"] == "alice"
+    with pytest.raises(HTTPError) as unauthenticated:
+        urlopen(local_ui + "/api/me")
+    assert unauthenticated.value.code == 401
+    with pytest.raises(HTTPError) as denied:
+        get_as(local_ui, f"/api/agents/{agent_id}", reader["token"])
+    assert denied.value.code == 403
+    assert json.loads(get_as(local_ui, "/api/agents", reader["token"])[2]) == []
+    assert [row["agent_id"] for row in json.loads(get_as(local_ui, "/api/agents", reviewer["token"])[2])] == [agent_id]
+    with pytest.raises(HTTPError) as read_only:
+        post(local_ui, "/api/agents", {"profile": "payment-exception", "goal": "Review unusually large payments",
+            "rationale": "Rare values deserve a human check."}, reader["token"])
+    assert read_only.value.code == 403
+    post(local_ui, f"/api/agents/{agent_id}/approve", {}, reviewer["token"])
+    event = {"event_id": "alice-event", "event_type": "payment.review", "event_time": "2026-12-03T12:00:00Z",
+             "entity_ids": ["account"], "attributes": {"amount": 420}}
+    first = post(local_ui, f"/api/agents/{agent_id}/score", {"event": event}, reviewer["token"])[1]
+    second = post(local_ui, f"/api/agents/{agent_id}/score", {"event": event}, reviewer["token"])[1]
+    assert first["result"] == second["result"] and second["duplicate"] is True
+    with pytest.raises(HTTPError) as conflict:
+        post(local_ui, f"/api/agents/{agent_id}/score", {"event": {**event, "attributes": {"amount": 1}}}, reviewer["token"])
+    assert conflict.value.code == 400
+    with workbench._store().connect() as db:
+        audit = db.execute("SELECT actor_id,action FROM audit WHERE agent_id=? ORDER BY audit_id", (agent_id,)).fetchall()
+    assert [(row["actor_id"], row["action"]) for row in audit] == [
+        ("alice", "agent.create"), ("alice", "approve"), ("alice", "score"), ("alice", "score")]
+    with workbench._store().connect() as db:
+        stored = db.execute("SELECT token_hash FROM users WHERE user_id='alice'").fetchone()[0]
+    assert stored != reviewer["token"] and len(stored) == 64
+
+
+def test_two_independent_server_processes_share_scoped_durable_state(local_ui, tmp_path):
+    _, created = post(local_ui, "/api/agents", {"profile": "payment-exception",
+        "goal": "Review unusually large payment exceptions",
+        "rationale": "Rare values deserve a human check.", "review_rate": .2})
+    agent_id = created["agent_id"]
+    post(local_ui, f"/api/agents/{agent_id}/approve", {})
+    context = multiprocessing.get_context("spawn")
+    ready, stop = context.Queue(), context.Event()
+    worker = context.Process(target=_serve_shared_workbench,
+                             args=(str(workbench.WORKBENCH_DIR), ready, stop))
+    worker.start()
+    port = ready.get(timeout=15)
+    worker_url = f"http://127.0.0.1:{port}"
+    try:
+        event = {"event_id": "worker-process-score", "event_type": "payment.review",
+                 "event_time": "2026-12-03T12:00:00Z", "entity_ids": ["shared"],
+                 "attributes": {"amount": 420}}
+        _, scored = post(worker_url, f"/api/agents/{agent_id}/score", {"event": event})
+        assert scored["result"]["review_only"] is True
+        detail = json.loads(get(local_ui, f"/api/agents/{agent_id}")[2])
+        assert detail["last_score"]["event_id"] == "worker-process-score"
+        assert detail["last_score"]["policy_version"] == "v1"
+    finally:
+        stop.set()
+        worker.join(timeout=5)
+        if worker.is_alive():
+            worker.terminate()
+            worker.join(timeout=2)

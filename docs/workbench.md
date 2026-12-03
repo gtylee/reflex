@@ -46,4 +46,44 @@ uv run pytest tests/test_workbench_resilience.py tests/test_workbench.py -q
 
 It exercises payment, taxi (when the local NAB source is installed), and saved portfolio-news flows; a process stop/restart; exact duplicate and conflicting-ID behavior; late/reordered replay; an unapproved revision rollback to the saved approved version; and scoring from an approved typed config while the conversational provider is unavailable. Synthetic results remain review-only. A staged revision can be rejected from the UI; rejection restores the prior saved policy and keeps the rejection in the governance record.
 
-These checks do not establish cross-machine identity, access control for multiple users, concurrent multi-process write safety, production throughput, crash consistency for arbitrary storage failures, live feed completeness, or production service availability. The news watcher is a local shadow reviewer and can poll an installed read-only source, but these acceptance checks do not assert a live provider was reachable.
+These earlier checks do not establish cross-machine identity, production throughput, crash consistency for arbitrary storage failures, live feed completeness, or production service availability. The news watcher is a local shadow reviewer and can poll an installed read-only source, but the tests do not assert a live provider was reachable.
+
+## Local users and permissions
+
+Workbench identity is a local bearer token, not an organization identity provider. On first launch, the server creates an administrator identity and prints its random token once; enter that token in the sign-in screen. The browser keeps it in the current tab's session storage, and Workbench stores only the token's SHA-256 hash. Keep the token private. The roles are `admin`, `reviewer`, and `reader`. Reviewers can create and operate their own agents. Readers can view only their own agents. Administrators can view and manage all agents and create users. There is no sharing or group-access feature. Legacy agent records are assigned to the local `admin` identity when imported.
+
+An administrator can create users through the authenticated API; each new token is returned once:
+
+```bash
+curl -X POST http://127.0.0.1:8765/api/users \
+  -H "Authorization: Bearer <admin-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"user_id":"reviewer-1","role":"reviewer"}'
+```
+
+Each state-changing request runs in a SQLite `BEGIN IMMEDIATE` transaction. The shared local database `.reflex-workbench/workbench.sqlite` is canonical for agent ownership, report snapshots, approved configuration pointers, users, audit lineage, and decision deduplication. Local JSON and versioned lens files remain compatibility artifacts. Audit rows record actor, operation, timestamp, and status/version transitions. Score decisions are keyed by agent, event ID, and policy version. Repeating identical event content returns the stored decision; reusing the key with changed content is rejected. A new policy version can evaluate the same event independently. These writes serialize across Workbench processes sharing the same local database.
+
+## Bounded two-worker soak
+
+Run a sustained local writer/replay check over 25,000 copies of the saved read-only portfolio-news ledger:
+
+```bash
+uv run reflex workbench-soak --events 25000 --workers 2 --seconds 5 \
+  --source .reflex-news-watch/events.duckdb
+```
+
+The command opens DuckDB strictly read-only, copies source facts into a temporary SQLite database, starts two independent writer processes, retries the same IDs for the requested duration, reopens the database, and replays the committed rows in event-time/ID order. It reports the source hash and row count, accepted unique rows, duplicate retries, errors, ingestion and replay rates, replay digest, worker memory high-water marks, and restart continuity. The default input is the saved synthetic payment JSONL sample. No network or external actions are used.
+
+On the local saved portfolio-news ledger on 3 December 2026, the 25,000-row, 5-second run completed with 25,000 unique rows, 2,700,000 duplicate retries, zero errors, 4,567 unique insertions/s, about 493,220 duplicate retries/s, a 0.00367-second replay, and restart continuity. Each worker's peak resident memory was about 115 MB. The replay digest was `ec9b776132b39603bf867f12fa87da858cbf91400acd4473e3e21fb4c1921cd9`. These are measurements of local SQLite ingestion and replay, not detector scoring throughput or live-market capacity.
+
+Run the focused access and concurrency suite with:
+
+```bash
+uv run pytest tests/test_workbench.py tests/test_workbench_resilience.py -q
+```
+
+It covers unauthenticated rejection, reviewer/reader scope, admin provisioning, event-ID deduplication and conflict rejection, audit entries, two separate server processes sharing agent state, and two independent soak workers writing to one SQLite store.
+
+## Remaining limits
+
+SQLite WAL and `BEGIN IMMEDIATE` provide single-host serialized Workbench state changes. There is no network deployment, TLS, SSO, token expiry/revocation, group sharing, or formal security review. The news watcher still uses DuckDB and a separate SQLite knowledge store; a transaction spanning those files and the Workbench database is not atomic. Direct concurrent writes from external REFLEX commands are not covered. Configuration/lens files are versioned to preserve the previous approved version during a revision, but filesystem writes and the database commit remain separate. The soak uses a saved public-news snapshot; it does not exercise a running feed, every profile's scoring function, power loss during arbitrary disk writes, or production-scale availability.

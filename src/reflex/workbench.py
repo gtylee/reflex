@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 import shutil
 from pathlib import Path
 import threading
@@ -26,9 +27,10 @@ from .chat_providers import CodexCliChat, CodexProviderError
 from .core.storage import EventStore
 from .news_watch import lifecycle as news_lifecycle
 from .news_watch.lens import Portfolio, news_functions
+from .workbench_security import WorkbenchSecurityStore
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKBENCH_DIR = ROOT / ".reflex-workbench"
+WORKBENCH_DIR = Path(os.getenv("REFLEX_WORKBENCH_DIR", str(ROOT / ".reflex-workbench")))
 SAMPLE_DIR = ROOT / "examples" / "reflex-builder" / "conversational"
 PORTFOLIO_PATH = ROOT / "examples" / "news-watch" / "portfolio.json"
 WATCH_HISTORY = ROOT / ".reflex-news-watch"
@@ -39,6 +41,27 @@ _LOCK = threading.RLock()
 _AGENTS: dict[str, dict[str, Any]] = {}
 _SESSIONS: dict[str, Any] = {}
 _AGENT_CHATS: dict[str, Any] = {}
+_STORES: dict[str, WorkbenchSecurityStore] = {}
+_REQUEST = threading.local()
+
+
+def _store() -> WorkbenchSecurityStore:
+    path = str((WORKBENCH_DIR / "workbench.sqlite").resolve())
+    if path not in _STORES:
+        _STORES[path] = WorkbenchSecurityStore(path)
+    return _STORES[path]
+
+
+def _current_user() -> dict[str, str]:
+    return getattr(_REQUEST, "user", {"user_id": "admin", "role": "admin"})
+
+
+def _authorize_agent(agent_id: str) -> dict[str, Any]:
+    record = _restore_agent(agent_id)
+    user = _current_user()
+    if user["role"] != "admin" and record.get("owner_id", "admin") != user["user_id"]:
+        raise PermissionError("agent is outside this user's scope")
+    return record
 
 
 class WorkbenchDeterministicChat(DeterministicChat):
@@ -80,10 +103,32 @@ def _display_path(path: Path) -> str:
         return str(path)
 
 
+def _load_approved_session(record: dict[str, Any]):
+    """Rehydrate both the approved package and its local replay evidence."""
+    config_path = record["config_path"]
+    if record["profile"] in {"payment-exception", "portfolio-news"}:
+        session = BuilderSession.load_approved(config_path)
+        session.events = _read_events(Path(record["sample_path"]))
+        return session
+    session = DatasetBuilderSession.load_approved(config_path, DeterministicChat())
+    if record.get("sample_path") and Path(record["sample_path"]).exists():
+        restored = DatasetBuilderSession.load(session.dataset, record["sample_path"], DeterministicChat())
+        session.rows, session.train_rows, session.holdout_rows = restored.rows, restored.train_rows, restored.holdout_rows
+    return session
+
+
+def _versioned_config_path(agent_id: str, session: Any) -> Path:
+    version = session.spec.version if isinstance(session, BuilderSession) else session.version
+    return _agent_dir(agent_id) / f"approved.v{version}.json"
+
+
 def _save_agent(record: dict[str, Any]) -> None:
     folder = _agent_dir(record["agent_id"])
     folder.mkdir(parents=True, exist_ok=True)
-    clean = {k: v for k, v in record.items() if k not in {"report", "session"}}
+    clean = {k: v for k, v in record.items() if k != "session"}
+    owner_id = clean.setdefault("owner_id", "admin")
+    report = clean.pop("report", None)
+    _store().save_agent(record["agent_id"], owner_id, clean, report)
     (folder / "agent.json").write_text(json.dumps(clean, indent=2, default=_jsonable) + "\n")
     if record.get("report") is not None:
         (folder / "report.json").write_text(json.dumps(record["report"], indent=2, default=str) + "\n")
@@ -95,18 +140,22 @@ def _restore_agent(agent_id: str) -> dict[str, Any]:
             return _AGENTS[agent_id]
     folder = _agent_dir(agent_id)
     path = folder / "agent.json"
-    if not path.is_file():
-        raise ValueError("agent was not found")
-    record = json.loads(path.read_text())
+    record = _store().get_agent(agent_id)
+    if record is None:
+        if not path.is_file():
+            raise ValueError("agent was not found")
+        record = json.loads(path.read_text())
+        record.setdefault("owner_id", "admin")
+        _store().save_agent(agent_id, record["owner_id"], record)
     report_path = folder / "report.json"
-    if report_path.is_file():
+    if "report" not in record and report_path.is_file():
         record["report"] = json.loads(report_path.read_text())
     # Approved profiles can be safely reconstructed from their typed saved config.
-    if record.get("config_path") and Path(record["config_path"]).is_file():
-        if record["profile"] in {"payment-exception", "portfolio-news"}:
-            record["session"] = BuilderSession.load_approved(record["config_path"])
-        elif record["profile"] == "nyc-taxi":
-            record["session"] = DatasetBuilderSession.load_approved(record["config_path"], DeterministicChat())
+    if record.get("status") == "staged revision":
+        record["session"] = _restore_session(record)
+    elif record.get("config_path") and Path(record["config_path"]).is_file():
+        if record["profile"] in {"payment-exception", "portfolio-news", "nyc-taxi"}:
+            record["session"] = _load_approved_session(record)
     elif record.get("profile") != "live-news":
         record["session"] = _restore_session(record)
     with _LOCK:
@@ -114,19 +163,21 @@ def _restore_agent(agent_id: str) -> dict[str, Any]:
     return record
 
 
-def _list_agents() -> list[dict[str, Any]]:
+def _list_agents(user: dict[str, str] | None = None) -> list[dict[str, Any]]:
     folder = WORKBENCH_DIR / "agents"
-    rows = []
+    rows = _store().list_agents(user or {"user_id": "admin", "role": "admin"})
+    known = {row.get("agent_id") for row in rows}
     if folder.is_dir():
         for path in sorted(folder.glob("agent-*/agent.json"), key=lambda item: item.stat().st_mtime, reverse=True):
             try:
-                rows.append(json.loads(path.read_text()))
+                legacy = json.loads(path.read_text())
+                if legacy.get("agent_id") not in known:
+                    legacy.setdefault("owner_id", "admin")
+                    _store().save_agent(legacy["agent_id"], legacy["owner_id"], legacy)
+                    if (user or {"role": "admin"})["role"] == "admin":
+                        rows.append(legacy)
             except (OSError, json.JSONDecodeError):
                 continue
-    with _LOCK:
-        for agent_id, record in _AGENTS.items():
-            if not any(row.get("agent_id") == agent_id for row in rows):
-                rows.append({k: v for k, v in record.items() if k not in {"report", "session"}})
     return rows
 
 
@@ -184,6 +235,28 @@ def _provider_reply(provider: str, goal: str, profile: str, *, news: bool = Fals
                                    "review_only": True})
         return FixedNewsChat(), None
     return WorkbenchDeterministicChat(), None, "Deterministic fixed-profile workflow; no LLM call was made."
+
+
+def _merge_provider_usage(previous: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """Keep provider call/token totals monotonic across process restarts."""
+    merged = {**current, "max_calls": previous.get("max_calls", current.get("max_calls", 2))}
+    for key in ("calls_used", "calls_succeeded"):
+        merged[key] = int(previous.get(key, 0)) + int(current.get(key, 0))
+    old_tokens, new_tokens = previous.get("total_tokens") or {}, current.get("total_tokens") or {}
+    totals = {key: int(old_tokens.get(key, 0)) + int(new_tokens.get(key, 0))
+              for key in set(old_tokens) | set(new_tokens)}
+    merged["total_tokens"] = totals or None
+    merged["calls"] = [*previous.get("calls", []), *current.get("calls", [])]
+    return merged
+
+
+def _remaining_codex_chat(record: dict[str, Any]) -> CodexCliChat:
+    metadata = record.get("provider_metadata") or {}
+    limit = int(metadata.get("max_calls", 2))
+    used = int(metadata.get("calls_used", 0))
+    if used >= limit:
+        raise ValueError("this agent has used its bounded Codex conversation budget")
+    return CodexCliChat(max_calls=limit - used)
 
 
 def _read_events(path: Path) -> list[dict[str, Any]]:
@@ -287,6 +360,7 @@ def _create_agent(payload: dict[str, Any]) -> dict[str, Any]:
         _AGENTS[agent_id] = record
         if record.get("session") is not None:
             _SESSIONS[agent_id] = record["session"]
+    record["owner_id"] = _current_user()["user_id"]
     _save_agent(record)
     return _agent_view(record)
 
@@ -317,6 +391,7 @@ def _agent_view(record: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in {"agent_id": record["agent_id"], "name": record["name"],
             "profile": record["profile"], "status": record["status"], "version": record["version"],
             "goal": record["goal"], "rationale": record["rationale"], "provider": record["provider"],
+            "owner_id": record.get("owner_id", "admin"),
             "provider_metadata": record.get("provider_metadata"), "source": record["source"],
             "created_at": record["created_at"], "summary": _report_summary(record),
             "candidate_id": record.get("candidate_id"), "limitations": record.get("limitations")}.items() if v is not None}
@@ -334,7 +409,7 @@ def _approve(agent_id: str) -> dict[str, Any]:
         record["status"] = "shadow"
     else:
         session = record.get("session") or _restore_session(record)
-        config_path = _agent_dir(agent_id) / "approved.json"
+        config_path = _versioned_config_path(agent_id, session)
         saved = session.approve(config_path)
         record["session"] = session
         record["config_path"] = str(saved)
@@ -347,10 +422,22 @@ def _approve(agent_id: str) -> dict[str, Any]:
 
 
 def _restore_session(record: dict[str, Any]):
+    if record.get("status") == "staged revision" and record.get("profile") in {"payment-exception", "portfolio-news"}:
+        proposal = record.get("report", {}).get("proposal", {})
+        session = BuilderSession(model=DeterministicChat())
+        session.load_jsonl(record["sample_path"])
+        session.propose(domain=record["profile"], goal=proposal.get("goal", record["goal"]),
+                        rationale=proposal.get("rationale", record["rationale"]),
+                        source_field=proposal.get("source_field", "amount" if record["profile"] == "payment-exception" else "portfolio_overlap"),
+                        review_rate=float(proposal.get("review_rate", .1)))
+        target_version = int(proposal.get("version", session.spec.version))
+        while session.spec.version < target_version:
+            session.refine(goal=proposal.get("goal", record["goal"]),
+                           rationale=proposal.get("rationale", record["rationale"]),
+                           review_rate=float(proposal.get("review_rate", .1)))
+        return session
     if record.get("config_path") and Path(record["config_path"]).is_file():
-        if record["profile"] == "nyc-taxi":
-            return DatasetBuilderSession.load_approved(record["config_path"], DeterministicChat())
-        return BuilderSession.load_approved(record["config_path"])
+        return _load_approved_session(record)
     if record["profile"] in {"payment-exception", "portfolio-news"}:
         session = BuilderSession(model=DeterministicChat())
         session.load_jsonl(record["sample_path"])
@@ -401,6 +488,16 @@ def _score(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     event = payload.get("event")
     if not isinstance(event, dict):
         raise ValueError("provide one new event object")
+    event_id = str(event.get("event_id", "")).strip()
+    if not event_id:
+        raise ValueError("new event requires an event_id")
+    decision_key = f"{event_id}@{record['version']}"
+    payload_hash = _canonical_digest(event)
+    previous = _store().get_decision(agent_id, decision_key, payload_hash)
+    if previous is not None:
+        record["last_score"] = previous
+        _save_agent(record)
+        return {"agent": _agent_view(record), "result": previous, "duplicate": True}
     if record["profile"] == "nyc-taxi":
         result = session.score_new(session.feature_row_for_event(event))
         result = dict(result)
@@ -409,6 +506,11 @@ def _score(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         result["evidence_ids"] = list(event.get("evidence_ids", [event.get("event_id")]))
     else:
         result = session.score_new(event)
+    result = dict(result)
+    result.setdefault("event_id", event_id)
+    result["policy_version"] = record["version"]
+    actor = _current_user()["user_id"]
+    result, _created = _store().score_once(agent_id, decision_key, payload_hash, result, actor)
     record["last_score"] = result
     record["last_score_at"] = datetime.now(timezone.utc).isoformat()
     _save_agent(record)
@@ -446,15 +548,22 @@ def _feedback(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     if len(context) < 8 or not event_id:
         raise ValueError("select evidence and enter reviewer context")
     if record["profile"] == "live-news":
+        chat = _AGENT_CHATS.get(agent_id)
+        if chat is None:
+            if record["provider"] == "codex":
+                chat = _remaining_codex_chat(record)
+            else:
+                chat, _model = _provider_reply("deterministic", record["goal"], record["profile"], news=True)
+            _AGENT_CHATS[agent_id] = chat
         candidate = news_lifecycle.propose_correction(Path(record["out_dir"]), record["candidate_id"],
                                                        event_id, context, provider=record["provider"],
-                                                       chat=_AGENT_CHATS.get(agent_id))
+                                                       chat=chat)
         replay = news_lifecycle.correction_replay(
             Portfolio.model_validate_json(PORTFOLIO_PATH.read_text()), Path(record["out_dir"]), candidate["feedback_id"])
         record["feedback"] = replay
         record["feedback"]["recorded_at"] = datetime.now(timezone.utc).isoformat()
         if candidate.get("provider_metadata"):
-            record["provider_metadata"] = candidate["provider_metadata"]
+            record["provider_metadata"] = _merge_provider_usage(record.get("provider_metadata", {}), candidate["provider_metadata"])
     else:
         session = record.get("session") or _restore_session(record)
         source_rows = session.events if isinstance(session, BuilderSession) else session.rows
@@ -486,7 +595,7 @@ def _feedback(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             selected = known.get(event_id)
             evidences = list(selected[3]) if selected else [event_id]
             if record["provider"] == "codex":
-                session.model = _AGENT_CHATS.get(agent_id) or CodexCliChat(max_calls=1)
+                session.model = _AGENT_CHATS.get(agent_id) or _remaining_codex_chat(record)
             elif not hasattr(session.model, "provider_metadata"):
                 session.model = WorkbenchDeterministicChat()
             session.refine(review_rate=float(payload.get("review_rate", session.review_rate * .5)),
@@ -495,7 +604,9 @@ def _feedback(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             report = session.report
             record["rationale"] = session.rationale
             if hasattr(session.model, "provider_metadata"):
-                record["provider_metadata"] = session.model.provider_metadata()
+                current_usage = session.model.provider_metadata()
+                record["provider_metadata"] = (_merge_provider_usage(record.get("provider_metadata", {}), current_usage)
+                                                if record["provider"] == "codex" else current_usage)
             feedback = {"status": "replayed_pending_approval", "event_id": event_id,
                         "evidence_ids": evidences, "context": context,
                         "scope": "source rows and training-only fit; no evaluator labels",
@@ -526,7 +637,7 @@ def _approve_feedback(agent_id: str) -> dict[str, Any]:
             return {"agent": _agent_view(record), "feedback": result}
         raise ValueError("replay a reviewer correction before approving it")
     session = record.get("session") or _restore_session(record)
-    config_path = _agent_dir(agent_id) / "approved.json"
+    config_path = _versioned_config_path(agent_id, session)
     session.approve(config_path)
     record["session"] = session
     record["config_path"] = str(config_path)
@@ -622,6 +733,7 @@ def governance_bundle(agent_id: str) -> dict[str, Any]:
         "provider": {"metadata": provider_metadata, "sha256": _canonical_digest(provider_metadata)},
         "approval": {"status": record.get("status"), "version": record.get("version"), "approved_at": record.get("approved_at")},
         "reviewer_feedback": record.get("feedback"),
+        "access_history": _store().audit_history(agent_id),
         "decisions": {"last_score": record.get("last_score"), "last_run": record.get("last_run")},
         "replay": safe_report,
         "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -643,8 +755,9 @@ def _chat(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     if not message or len(message) > 1000:
         raise ValueError("clarification must contain 1 to 1000 characters")
     chat = _AGENT_CHATS.get(agent_id)
+    created_chat = chat is None
     if chat is None:
-        chat = CodexCliChat(max_calls=1) if record["provider"] == "codex" else WorkbenchDeterministicChat()
+        chat = _remaining_codex_chat(record) if record["provider"] == "codex" else WorkbenchDeterministicChat()
         _AGENT_CHATS[agent_id] = chat
     system = {"role": "system", "content":
               "You are the REFLEX Workbench conversation helper. Clarify intent in plain language only. "
@@ -676,7 +789,10 @@ def _chat(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     record.setdefault("conversation", []).append({"user": message, "assistant": response,
                                                   "at": datetime.now(timezone.utc).isoformat()})
     if hasattr(chat, "provider_metadata"):
-        record["provider_metadata"] = chat.provider_metadata()
+        current_usage = chat.provider_metadata()
+        record["provider_metadata"] = (_merge_provider_usage(record.get("provider_metadata", {}), current_usage)
+                                        if record["provider"] == "codex" and created_chat
+                                        else current_usage)
     _save_agent(record)
     return {"agent": _agent_view(record), "conversation": record["conversation"][-1]}
 
@@ -687,12 +803,13 @@ HTML = r'''<!doctype html>
 <style>
 :root{--ink:#14231f;--muted:#64736d;--paper:#f5f6f2;--panel:#fff;--line:#dce3dd;--green:#176b50;--mint:#e1f1e9;--amber:#8a5b06;--amber-bg:#fff2d5;--red:#a44336;--shadow:0 12px 36px #18382a0b}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.48 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}a{color:var(--green)}.shell{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}.side{background:#102720;color:#edf4ed;padding:26px 18px;display:flex;flex-direction:column;gap:26px}.brand{display:flex;align-items:center;gap:11px;font-weight:750;font-size:19px;letter-spacing:-.3px}.mark{width:31px;height:31px;border:1px solid #76c59d;border-radius:9px;display:grid;place-items:center;color:#9ae0b7;font-weight:800}.side small{color:#9ab0a5}.side h2{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#9ab0a5;margin:0 0 8px}.nav button,.agent-link{display:flex;width:100%;border:0;background:transparent;color:#deebe3;padding:10px 11px;border-radius:9px;text-align:left;gap:9px}.nav button:hover,.agent-link:hover,.agent-link.active{background:#1b3d31}.agent-link{flex-direction:column;gap:2px}.agent-link span:last-child{font-size:12px;color:#9ab0a5}.agent-list{display:grid;gap:4px}.side-bottom{margin-top:auto;border-top:1px solid #29483c;padding-top:15px;color:#abc0b4;font-size:12px}.main{min-width:0;padding:28px clamp(18px,4vw,52px) 56px}.topline{display:flex;justify-content:space-between;align-items:center;gap:18px;border-bottom:1px solid var(--line);padding-bottom:19px;margin-bottom:27px}.eyebrow{color:var(--green);font-size:11px;letter-spacing:1.4px;text-transform:uppercase;font-weight:750}.topline h1{margin:3px 0 0;font-size:25px;letter-spacing:-.7px}.local{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px}.dot{width:8px;height:8px;border-radius:50%;background:#36a978}.hero{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:22px}.hero h2{font-size:27px;line-height:1.16;letter-spacing:-.8px;margin:6px 0}.hero p{color:var(--muted);max-width:690px;margin:0}.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow);padding:22px;margin-bottom:18px}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.field{display:grid;gap:7px}.field.full{grid-column:1/-1}.field label{font-weight:650;font-size:13px}.field small,.hint{font-size:12px;color:var(--muted)}input,select,textarea{width:100%;border:1px solid #cbd7cf;border-radius:9px;background:white;color:var(--ink);padding:11px 12px;outline:none}textarea{min-height:76px;resize:vertical}input:focus,select:focus,textarea:focus{border-color:#469773;box-shadow:0 0 0 3px #3c9a6c1b}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:17px}.btn{border:1px solid var(--line);background:white;color:var(--ink);padding:10px 15px;border-radius:9px;font-weight:650}.btn:hover{border-color:#98b7a5}.btn.primary{background:var(--green);border-color:var(--green);color:white}.btn.primary:hover{background:#105a43}.btn:disabled{opacity:.48;cursor:not-allowed}.notice{padding:12px 14px;border-radius:9px;background:#f0f4f0;color:#58675f;margin:12px 0}.notice.warn{background:var(--amber-bg);color:var(--amber)}.notice.error{background:#fce9e6;color:var(--red)}.hidden{display:none!important}.agent-head{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}.agent-head h2{font-size:24px;margin:5px 0}.chips{display:flex;gap:8px;flex-wrap:wrap}.chip{border:1px solid var(--line);border-radius:99px;padding:5px 10px;font-size:12px;background:white}.chip.status{background:var(--mint);border-color:#c5e5d2;color:var(--green);font-weight:700}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}.metric{border:1px solid var(--line);border-radius:10px;padding:13px}.metric strong{display:block;font-size:22px;letter-spacing:-.5px}.metric span{color:var(--muted);font-size:12px}.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:22px 0 16px}.tab{background:transparent;border:0;padding:9px 13px;color:var(--muted);border-bottom:2px solid transparent}.tab.active{color:var(--green);border-color:var(--green);font-weight:700}.tab-panel{display:none}.tab-panel.active{display:block}.evidence{border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0;background:white}.evidence-head{display:flex;justify-content:space-between;gap:15px}.evidence h3{margin:0;font-size:15px}.evidence p{margin:7px 0;color:var(--muted);font-size:13px}.mono{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;color:#48564f}.kv{display:grid;grid-template-columns:160px minmax(0,1fr);gap:6px 12px;font-size:13px}.kv b{color:#58675f}.pill{font-size:11px;padding:4px 8px;border-radius:99px;background:#f1f4f0}.pill.alert{background:#fff0d2;color:#895d08}.pill.normal{background:#e8f3ec;color:#2c704d}.empty{text-align:center;padding:42px 15px;color:var(--muted)}.toast{position:fixed;right:22px;bottom:20px;max-width:min(420px,calc(100vw - 36px));background:#17372b;color:#f2fff6;padding:14px 17px;border-radius:10px;box-shadow:var(--shadow);z-index:5}.footer-note{font-size:12px;color:var(--muted);margin-top:20px}.profile-info{display:flex;gap:10px;align-items:flex-start}.profile-icon{width:34px;height:34px;flex:0 0 auto;border-radius:10px;background:var(--mint);color:var(--green);display:grid;place-items:center;font-weight:750}.separator{border:0;border-top:1px solid var(--line);margin:20px 0}
 @media(max-width:900px){.shell{grid-template-columns:210px minmax(0,1fr)}.metrics{grid-template-columns:repeat(2,1fr)}}@media(max-width:650px){.shell{display:block}.side{padding:14px 16px;gap:12px}.side section,.side-bottom{display:none}.brand{font-size:17px}.main{padding:20px 14px 40px}.topline h1{font-size:21px}.topline{margin-bottom:20px}.form-grid{grid-template-columns:1fr}.field.full{grid-column:auto}.hero{display:block}.metrics{grid-template-columns:repeat(2,1fr)}.agent-head{display:block}.kv{grid-template-columns:120px minmax(0,1fr)}}
+.auth-gate{position:fixed;inset:0;background:#102720e8;display:grid;place-items:center;padding:20px;z-index:20}.auth-card{background:white;border-radius:16px;padding:28px;max-width:430px;width:100%;box-shadow:0 24px 80px #0004}.auth-card h2{margin:8px 0}.auth-card p{color:var(--muted)}
 </style></head>
 <body><div class="shell"><aside class="side"><div class="brand"><span class="mark">R</span><span>REFLEX Workbench</span></div>
 <section class="nav"><h2>Workspace</h2><button id="newNav">＋ &nbsp;Create review agent</button><button id="agentsNav">◷ &nbsp;My agents</button></section>
 <section><h2>Agents</h2><div class="agent-list" id="agentList"></div></section>
 <div class="side-bottom">Local workspace · no external actions<br>Versions and evidence stay on this computer.</div></aside>
-<main class="main"><header class="topline"><div><div class="eyebrow">Review-first intelligence</div><h1 id="pageTitle">REFLEX Workbench</h1></div><div class="local"><span class="dot"></span> Running on this computer</div></header>
+<main class="main"><header class="topline"><div><div class="eyebrow">Review-first intelligence</div><h1 id="pageTitle">REFLEX Workbench</h1></div><div class="local"><span class="dot"></span> Running on this computer <button id="logoutBtn" class="btn">Sign out</button></div></header>
 <section id="createView"><div class="hero"><div><div class="eyebrow">New agent · step 1 of 3</div><h2>What should a reviewer look for?</h2><p>Choose a supported source, explain the goal, then inspect the historical replay before you approve anything.</p></div></div>
 <div class="card"><div class="form-grid"><div class="field"><label for="profile">Data source and profile</label><select id="profile"></select><small id="profileNote"></small></div>
 <div class="field"><label for="name">Agent name <span class="hint">optional</span></label><input id="name" placeholder="e.g. Morning portfolio watch"></div>
@@ -714,9 +831,11 @@ HTML = r'''<!doctype html>
 <div class="footer-note">A review score is a lead for human inspection, not a verified anomaly or investment conclusion.</div></section>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 </main></div>
+<section id="authGate" class="auth-gate"><div class="auth-card"><div class="mark">R</div><h2>Sign in to this Workbench</h2><p>Enter the local access token printed when the server was first started. Tokens are stored only for this browser tab.</p><div class="field"><label for="authToken">Access token</label><input id="authToken" type="password" autocomplete="current-password"></div><div class="actions"><button id="loginBtn" class="btn primary">Continue locally</button></div><div id="authError" class="notice error hidden"></div></div></section>
 <script>
 const $=s=>document.querySelector(s);let profiles=[],agents=[],current=null;
-async function api(path,body){const response=await fetch(path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw new Error(data.error||"Request failed");return data}
+let token=sessionStorage.getItem("reflex-workbench-token")||"";
+async function api(path,body){const headers={"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;const response=await fetch(path,{method:body?"POST":"GET",headers,body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw new Error(data.error||"Request failed");return data}
 function toast(text){const el=$("#toast");el.textContent=text;el.classList.remove("hidden");setTimeout(()=>el.classList.add("hidden"),3600)}
 function esc(x){return String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]))}
 function showCreate(){current=null;$("#createView").classList.remove("hidden");$("#detailView").classList.add("hidden");$("#pageTitle").textContent="Create review agent";}
@@ -743,7 +862,9 @@ $("#feedbackBtn").onclick=async()=>{try{const result=await api(`/api/agents/${cu
 $("#chatBtn").onclick=async()=>{const message=$("#chatMessage").value;try{await api(`/api/agents/${current.agent.agent_id}/chat`,{message});$("#chatMessage").value="";await openAgent(current.agent.agent_id);document.querySelector('[data-tab="replay"]').click();toast("Clarification saved. The scoring profile did not change.")}catch(e){toast(e.message)}};
 $("#approveFeedbackBtn").onclick=async()=>{try{await api(`/api/agents/${current.agent.agent_id}/feedback/approve`,{});await openAgent(current.agent.agent_id);document.querySelector('[data-tab="feedback"]').click();await refresh();toast("Reviewer revision approved and versioned.")}catch(e){toast(e.message)}};
 $("#rejectFeedbackBtn").onclick=async()=>{try{await api("/api/agents/"+current.agent.agent_id+"/feedback/reject",{});await openAgent(current.agent.agent_id);document.querySelector('[data-tab="feedback"]').click();await refresh();toast("Revision rejected; approved version restored.")}catch(e){toast(e.message)}};
-refresh().catch(e=>toast(e.message));
+$("#loginBtn").onclick=async()=>{try{token=$("#authToken").value.trim();await api("/api/me");sessionStorage.setItem("reflex-workbench-token",token);$("#authGate").classList.add("hidden");await refresh()}catch(e){token="";$("#authError").textContent=e.message;$("#authError").classList.remove("hidden")}};
+$("#logoutBtn").onclick=()=>{sessionStorage.removeItem("reflex-workbench-token");token="";$("#authGate").classList.remove("hidden")};
+if(token){api("/api/me").then(()=>{$("#authGate").classList.add("hidden");return refresh()}).catch(()=>{$("#authGate").classList.remove("hidden")})}
 </script></body></html>'''
 
 
@@ -767,6 +888,22 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, status: int, value: Any) -> None:
         self._send(status, json.dumps(value, default=str).encode(), "application/json; charset=utf-8")
 
+    def _authenticate(self):
+        header = self.headers.get("Authorization", "")
+        user = _store().authenticate(header[7:].strip()) if header.startswith("Bearer ") else None
+        if user is None:
+            self._json(401, {"error": "sign in with a local Workbench access token"})
+            return None
+        _REQUEST.user = user
+        return user
+
+    @staticmethod
+    def _forget_agent(agent_id: str) -> None:
+        with _LOCK:
+            _AGENTS.pop(agent_id, None)
+            _SESSIONS.pop(agent_id, None)
+            _AGENT_CHATS.pop(agent_id, None)
+
     def _body(self) -> dict[str, Any]:
         size = int(self.headers.get("Content-Length", "0"))
         if size < 2 or size > 100_000:
@@ -781,23 +918,43 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/":
             self._send(200, HTML.encode(), "text/html; charset=utf-8")
             return
+        user = self._authenticate()
+        if user is None:
+            return
+        if parsed.path == "/api/me":
+            self._json(200, user)
+            return
+        if parsed.path == "/api/users":
+            if user["role"] != "admin":
+                self._json(403, {"error": "administrator role required"})
+                return
+            self._json(200, _store().list_users())
+            return
         if parsed.path == "/api/profiles":
             self._json(200, _profiles())
             return
         if parsed.path == "/api/agents":
-            self._json(200, _list_agents())
+            self._json(200, _list_agents(user))
             return
         if parsed.path.startswith("/api/agents/") and parsed.path.endswith("/governance"):
             agent_id = parsed.path.split("/")[3]
             try:
+                self._forget_agent(agent_id)
+                _authorize_agent(agent_id)
                 self._json(200, governance_bundle(agent_id))
+            except PermissionError as error:
+                self._json(403, {"error": str(error)})
             except ValueError as error:
                 self._json(404, {"error": str(error)})
             return
         if parsed.path.startswith("/api/agents/"):
             agent_id = parsed.path.split("/")[3]
             try:
+                self._forget_agent(agent_id)
+                _authorize_agent(agent_id)
                 self._json(200, _agent_detail(agent_id))
+            except PermissionError as error:
+                self._json(403, {"error": str(error)})
             except ValueError as error:
                 self._json(404, {"error": str(error)})
             except Exception:
@@ -818,24 +975,65 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            user = self._authenticate()
+            if user is None:
+                return
+            if user["role"] == "reader":
+                self._json(403, {"error": "reader role cannot change Workbench state"})
+                return
             payload = self._body()
             path = urlparse(self.path).path.strip("/").split("/")
-            if path == ["api", "agents"]:
-                self._json(201, _create_agent(payload))
-            elif len(path) == 4 and path[:2] == ["api", "agents"] and path[3] == "approve":
-                self._json(200, _approve(path[2]))
-            elif len(path) == 4 and path[:2] == ["api", "agents"] and path[3] == "score":
-                self._json(200, _score(path[2], payload))
-            elif len(path) == 4 and path[:2] == ["api", "agents"] and path[3] == "chat":
-                self._json(200, _chat(path[2], payload))
-            elif len(path) == 4 and path[:2] == ["api", "agents"] and path[3] == "feedback":
-                self._json(200, _feedback(path[2], payload))
-            elif len(path) == 5 and path[:2] == ["api", "agents"] and path[3:] == ["feedback", "approve"]:
-                self._json(200, _approve_feedback(path[2]))
-            elif len(path) == 5 and path[:2] == ["api", "agents"] and path[3:] == ["feedback", "reject"]:
-                self._json(200, _reject_feedback(path[2]))
-            else:
-                self._json(404, {"error": "not found"})
+            status, result, target_id, before = 200, None, None, None
+            with _store().transaction():
+                if path == ["api", "users"]:
+                    if user["role"] != "admin":
+                        raise PermissionError("administrator role required")
+                    result, token = _store().create_user(str(payload.get("user_id", "")), str(payload.get("role", "reader")))
+                    result["token"] = token
+                    _store().append_audit(user["user_id"], "user.create", details={"user_id": result["user_id"], "role": result["role"]})
+                    status = 201
+                elif path == ["api", "agents"]:
+                    result = _create_agent(payload)
+                    target_id = result["agent_id"]
+                    _store().append_audit(user["user_id"], "agent.create", target_id, after=_store().get_agent(target_id))
+                    status = 201
+                elif len(path) >= 4 and path[:2] == ["api", "agents"]:
+                    target_id = path[2]
+                    self._forget_agent(target_id)
+                    before = _authorize_agent(target_id)
+                    if len(path) == 4 and path[3] == "approve":
+                        result = _approve(target_id)
+                    elif len(path) == 4 and path[3] == "score":
+                        result = _score(target_id, payload)
+                    elif len(path) == 4 and path[3] == "chat":
+                        result = _chat(target_id, payload)
+                    elif len(path) == 4 and path[3] == "feedback":
+                        result = _feedback(target_id, payload)
+                    elif len(path) == 5 and path[3:] == ["feedback", "approve"]:
+                        result = _approve_feedback(target_id)
+                    elif len(path) == 5 and path[3:] == ["feedback", "reject"]:
+                        result = _reject_feedback(target_id)
+                    else:
+                        self._json(404, {"error": "not found"})
+                        return
+                    after = _store().get_agent(target_id)
+                    details = {}
+                    if isinstance(result, dict):
+                        if isinstance(result.get("result"), dict):
+                            details.update({key: result["result"].get(key) for key in ("event_id", "policy_version", "action") if result["result"].get(key) is not None})
+                            details["duplicate"] = bool(result.get("duplicate", False))
+                        feedback = result.get("feedback")
+                        if isinstance(feedback, dict):
+                            details.update({key: feedback.get(key) for key in ("feedback_id", "event_id", "status") if feedback.get(key) is not None})
+                        if result.get("candidate_id"):
+                            details["candidate_id"] = result["candidate_id"]
+                    _store().append_audit(user["user_id"], "/".join(path[3:]), target_id, before, after, details)
+                else:
+                    self._json(404, {"error": "not found"})
+                    return
+            self._json(status, result)
+        except PermissionError as error:
+            self._json(403, {"error": str(error)})
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, CodexProviderError) as error:
             self._json(400, {"error": str(error)})
         except Exception:
@@ -847,6 +1045,10 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("REFLEX Workbench only binds to localhost")
     WORKBENCH_DIR.mkdir(parents=True, exist_ok=True)
+    bootstrap = _store().bootstrap_admin()
+    if bootstrap:
+        print(f"Initial local Workbench administrator: {bootstrap[0]}")
+        print(f"One-time access token (save it now): {bootstrap[1]}")
     server = ThreadingHTTPServer((host, port), Handler)
     print(f"REFLEX Workbench is running at http://{host}:{port} (localhost only). Press Ctrl-C to stop.")
     try:

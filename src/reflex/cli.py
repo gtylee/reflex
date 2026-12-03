@@ -27,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("builder", help="conversational review-lens authoring")
     sub.add_parser("lab", help="offline, paired synthetic review-policy comparison")
     sub.add_parser("workbench", help="local web UI for review-only agents")
+    sub.add_parser("workbench-soak", help="bounded two-worker local saved-sample soak")
     for name in sorted(CORE_COMMANDS):
         sub.add_parser(name, help="reusable event, SQL Lens, or state operation")
     for name in sorted(EXPERIMENT_COMMANDS):
@@ -65,6 +66,9 @@ def main(argv: list[str] | None = None) -> int:
         from .workbench import serve
         serve(args.host, args.port)
         return 0
+    if command_args[0] == "workbench-soak":
+        from .workbench_soak import main as soak_main
+        return soak_main(command_args[1:])
     if command_args[0] in CORE_COMMANDS:
         from .core.cli import main as core_main
 

@@ -15,6 +15,7 @@ import pytest
 from reflex import workbench
 from reflex.core.storage import EventStore
 from reflex.news_watch.source import source_event
+from reflex.workbench_soak import run_soak
 
 
 def event(event_id: str, at: str, amount: int = 10):
@@ -60,6 +61,15 @@ def test_kill_restart_duplicate_late_and_reordered_event_ingestion(tmp_path):
         assert store.count_native_events() == 4
 
 
+def test_two_independent_workers_keep_shared_ingestion_consistent():
+    result = run_soak(300, 2, seconds=.05)
+    assert result["errors"] == []
+    assert result["accepted_unique_events"] == 300
+    assert result["duplicate_replays"] >= 300
+    assert result["restart_continuity"] is True
+    assert result["replay_rows"] == 300
+
+
 def test_approved_policy_runs_when_conversation_provider_is_unavailable(monkeypatch):
     # This direct state test proves scoring does not call the authoring provider
     # after an approved typed configuration has been saved.
@@ -73,6 +83,7 @@ def test_approved_policy_runs_when_conversation_provider_is_unavailable(monkeypa
         old_dir, old_history = workbench.WORKBENCH_DIR, workbench.WATCH_HISTORY
         workbench.WORKBENCH_DIR = Path(directory) / "agents"
         workbench.WATCH_HISTORY = Path(directory) / "news"
+        token = workbench._store().bootstrap_admin()[1]
         with workbench._LOCK:
             workbench._AGENTS.clear()
             workbench._SESSIONS.clear()
@@ -82,7 +93,7 @@ def test_approved_policy_runs_when_conversation_provider_is_unavailable(monkeypa
         base = f"http://127.0.0.1:{server.server_port}"
         def post(path, body):
             req = Request(base + path, data=json.dumps(body).encode(),
-                          headers={"Content-Type": "application/json"}, method="POST")
+                          headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"}, method="POST")
             with urlopen(req, timeout=20) as response:
                 return json.loads(response.read())
         try:
