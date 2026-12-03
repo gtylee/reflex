@@ -1,5 +1,12 @@
 # Training and packaging a REFLEX lens
 
+Before lens authoring, the optional [ontology discovery workflow](../examples/reflex-builder/ontology-discovery/README.md)
+can profile local source schemas and stage Luna-authored semantic mappings.
+That workflow lives outside `reflex.core`; overlap-based joins remain labeled
+hypotheses and require separate approval. It can provide mapped, joined events
+to a domain-owned lens without teaching the reusable scoring package about
+CSV, JSON, SQLite, trades, or counterparties.
+
 `reflex.core` provides a dataset-neutral builder for selecting a scoring method,
 calibrating its threshold, and saving a versioned package. Dataset parsing,
 feature meaning, candidate implementations, review policies, labels, and

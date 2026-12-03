@@ -25,7 +25,7 @@ class CodexProviderError(RuntimeError):
 
 class CodexReply(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    response: str = Field(min_length=1, max_length=4000)
+    response: str = Field(min_length=1, max_length=12000)
 
 
 class CodexCliChat:
@@ -125,19 +125,22 @@ class CodexCliChat:
                 if result.returncode != 0:
                     call["status"] = "cli_error"
                     raise CodexProviderError(f"Codex CLI exited with code {result.returncode}")
+                # Capture usage before output validation so even rejected model
+                # proposals retain accurate call/token accounting.
+                usage = self._extract_usage(result.stdout)
+                self._last_usage = usage
+                call["token_usage"] = usage
+                if usage.get("prompt_tokens") is not None:
+                    call["prompt_tokens"] = usage["prompt_tokens"]
+                if usage.get("completion_tokens") is not None:
+                    call["completion_tokens"] = usage["completion_tokens"]
                 try:
                     parsed = json.loads(response_path.read_text())
                     reply = CodexReply.model_validate(parsed)
                 except (OSError, json.JSONDecodeError, ValidationError) as error:
                     call["status"] = "invalid_structured_response"
                     raise CodexProviderError("Codex CLI response failed the required output schema") from error
-                usage = self._extract_usage(result.stdout)
-                self._last_usage = usage
                 call.update({"status": "succeeded", "response_valid": True, "token_usage": usage})
-                if usage.get("prompt_tokens") is not None:
-                    call["prompt_tokens"] = usage["prompt_tokens"]
-                if usage.get("completion_tokens") is not None:
-                    call["completion_tokens"] = usage["completion_tokens"]
                 return reply.response.strip(), {
                     **({"prompt_eval_count": usage["prompt_tokens"]} if "prompt_tokens" in usage else {}),
                     **({"eval_count": usage["completion_tokens"]} if "completion_tokens" in usage else {}),
@@ -189,7 +192,7 @@ class CodexCliChat:
         return usage
 
     def provider_metadata(self) -> dict[str, Any]:
-        token_calls = [call.get("token_usage", {}) for call in self.calls if call.get("status") == "succeeded"]
+        token_calls = [call.get("token_usage", {}) for call in self.calls if "token_usage" in call]
         totals = {key: sum(usage.get(key, 0) for usage in token_calls)
                   for key in ("prompt_tokens", "completion_tokens")
                   if any(key in usage for usage in token_calls)}

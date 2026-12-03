@@ -1,0 +1,194 @@
+import csv
+import json
+import sqlite3
+
+import pytest
+
+from reflex.cli import main as reflex_main
+from reflex.ontology_discovery import (OntologyProposalError, assert_candidate_fresh,
+    author_proposal, candidate_record, profile_summary, validate_proposal, _json_object)
+from reflex.ontology_sources import materialize_hypothesis, profile_sources
+
+
+class FakeLuna:
+    def __init__(self, proposal):
+        self.proposal = proposal
+        self.messages = []
+
+    def reply(self, messages):
+        self.messages.extend(messages)
+        return json.dumps(self.proposal)
+
+    def provider_metadata(self):
+        return {"provider": "deterministic-test-double", "model": "none", "calls_used": 1,
+                "total_tokens": {"prompt_tokens": 11, "completion_tokens": 7}}
+
+
+def test_model_json_extraction_handles_fences_without_relaxing_candidate_schema():
+    value = _json_object('```json\n{"ontology_id":"x","description":"brace } in string"}\n```')
+    assert value == {"ontology_id": "x", "description": "brace } in string"}
+    with pytest.raises(OntologyProposalError, match="did not contain"):
+        _json_object("no JSON object here")
+
+
+def _write_trade_sources(folder):
+    trade_path = folder / "trades.jsonl"
+    party_path = folder / "counterparties.csv"
+    with party_path.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["counterparty_id", "name", "risk_tier"])
+        writer.writerows([[f"CP{i:03d}", f"Party {i}", "high" if i == 1 else "standard"] for i in range(1, 5)])
+    from datetime import datetime, timedelta, timezone
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    amounts = [100, 130, 160, 190, 220, 250, 140, 180, 200, 240, 110, 170,
+               210, 150, 230, 120, 260, 145, 195, 225, 115, 155, 205, 245,
+               135, 175, 215, 255, 125, 185, 950, 120, 760, 135]
+    with trade_path.open("w") as stream:
+        for index, amount in enumerate(amounts):
+            record = {"trade_id": f"T{index:03d}", "counterparty_code": f"CP{index % 4 + 1:03d}",
+                "amount_usd": amount, "occurred_at": (start + timedelta(days=index)).isoformat(),
+                "side": "buy" if index % 2 == 0 else "sell"}
+            stream.write(json.dumps(record) + "\n")
+    return trade_path, party_path
+
+
+def _gold_from_catalog(catalog):
+    hypothesis = next(item for item in catalog.relationship_hypotheses
+                      if item.hypothesis_id == "rel:trades.counterparty_code->counterparties.counterparty_id")
+    return {"ontology_id": "test-trade-ontology", "ontology_version": "1",
+        "entities": [
+            {"entity_id": "trade", "label": "Trade", "source_table": "trades",
+             "table_evidence": "file name and observed trade fields", "fields": {
+                "id": {"source_field": "trade_id", "meaning": "Trade identifier", "evidence": "observed source field"},
+                "counterparty_key": {"source_field": "counterparty_code", "meaning": "Counterparty reference", "evidence": "measured overlap hypothesis"},
+                "amount": {"source_field": "amount_usd", "meaning": "USD amount", "evidence": "unit hint is explicit in field name"},
+                "event_time": {"source_field": "occurred_at", "meaning": "Trade timestamp", "evidence": "ISO-8601 parse evidence"},
+                "side": {"source_field": "side", "meaning": "Buy or sell direction", "evidence": "categorical source field"}}},
+            {"entity_id": "counterparty", "label": "Counterparty", "source_table": "counterparties",
+             "table_evidence": "file name and observed counterparty fields", "fields": {
+                "id": {"source_field": "counterparty_id", "meaning": "Counterparty key", "evidence": "unique source field"},
+                "name": {"source_field": "name", "meaning": "Counterparty name", "evidence": "text field"},
+                "risk_tier": {"source_field": "risk_tier", "meaning": "Recorded risk tier", "evidence": "categorical source field"}}}],
+        "relationships": [{"relationship_id": "trade-counterparty", "from_entity": "trade",
+            "from_semantic_field": "counterparty_key", "to_entity": "counterparty", "to_semantic_field": "id",
+            "hypothesis_id": hypothesis.hypothesis_id,
+            "meaning": "Trade values overlap the counterparty identifiers in this sample.",
+            "evidence": hypothesis.evidence}], "open_questions": []}
+
+
+def test_csv_jsonl_schema_profile_and_hypotheses_are_deterministic(tmp_path):
+    trade_path, party_path = _write_trade_sources(tmp_path)
+    first = profile_sources([trade_path, party_path])
+    second = profile_sources([party_path, trade_path])
+    assert first.catalog.source_fingerprint == second.catalog.source_fingerprint
+    trades = next(table for table in first.catalog.tables if table.name == "trades")
+    fields = {field.name: field for field in trades.fields}
+    assert trades.source_format == "jsonl" and trades.source_rows_seen == 34
+    assert fields["amount_usd"].inferred_type == "integer"
+    assert fields["amount_usd"].unit_hint == "USD"
+    assert fields["occurred_at"].timestamp_parse_count == 34
+    assert fields["trade_id"].primary_key_candidate is True
+    assert all(h.status == "hypothesis_only" for h in first.catalog.relationship_hypotheses)
+    many_to_one = next(h for h in first.catalog.relationship_hypotheses
+        if h.hypothesis_id == "rel:trades.counterparty_code->counterparties.counterparty_id")
+    one_to_many = next(h for h in first.catalog.relationship_hypotheses
+        if h.hypothesis_id == "rel:counterparties.counterparty_id->trades.counterparty_code")
+    assert many_to_one.proposed_cardinality == "many-to-one"
+    assert one_to_many.proposed_cardinality == "one-to-many"
+    assert len(materialize_hypothesis(first, many_to_one.hypothesis_id)) == 34
+    prompt_metadata = json.dumps(profile_summary(first.catalog))
+    assert str(tmp_path) not in prompt_metadata
+    assert "T000" not in prompt_metadata and "CP001" not in prompt_metadata
+
+
+def test_sqlite_uses_same_catalog_contract_and_preserves_declared_fk(tmp_path):
+    path = tmp_path / "small.sqlite"
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE parties (party_id TEXT PRIMARY KEY, label TEXT);
+            CREATE TABLE orders (order_id TEXT PRIMARY KEY, party_key TEXT REFERENCES parties(party_id));
+            INSERT INTO parties VALUES ('P1','Alpha'),('P2','Beta');
+            INSERT INTO orders VALUES ('O1','P1'),('O2','P1'),('O3','P2');
+        """)
+    bundle = profile_sources([path])
+    assert {table.name for table in bundle.catalog.tables} == {"parties", "orders"}
+    relation = next(h for h in bundle.catalog.relationship_hypotheses
+                    if h.from_table == "orders" and h.to_table == "parties")
+    assert relation.proposed_cardinality == "many-to-one"
+    assert "declared database foreign key=True" in relation.evidence
+    reverse = next(h for h in bundle.catalog.relationship_hypotheses
+                   if h.from_table == "parties" and h.to_table == "orders")
+    assert reverse.proposed_cardinality == "one-to-many"
+
+
+def test_json_array_adapter_profiles_typed_fields_and_nulls(tmp_path):
+    source = tmp_path / "inventory.json"
+    source.write_text(json.dumps([
+        {"record_id": "A1", "elapsed_ms": 125, "occurred_at": "2026-04-01T10:00:00Z", "memo": None},
+        {"record_id": "A2", "elapsed_ms": 250, "occurred_at": "2026-04-01T10:01:00Z", "memo": "ok"},
+    ]))
+    bundle = profile_sources([source])
+    table = bundle.catalog.tables[0]
+    fields = {field.name: field for field in table.fields}
+    assert table.source_format == "json"
+    assert table.source_rows_seen == 2
+    assert fields["memo"].null_count == 1
+    assert fields["elapsed_ms"].unit_hint == "milliseconds"
+    assert fields["occurred_at"].timestamp_format_evidence == ("ISO-8601",)
+
+
+def test_luna_proposal_requires_exact_fields_and_measured_join(tmp_path):
+    trade, parties = _write_trade_sources(tmp_path)
+    bundle = profile_sources([trade, parties])
+    gold = _gold_from_catalog(bundle.catalog)
+    fake = FakeLuna(gold)
+    proposal, usage = author_proposal(bundle.catalog, goal="Review unusually large trade amounts.", model=fake)
+    assert usage["total_tokens"] == {"prompt_tokens": 11, "completion_tokens": 7}
+    assert "T000" not in fake.messages[0]["content"]
+    assert str(tmp_path) not in fake.messages[0]["content"]
+    assert validate_proposal(proposal, bundle.catalog)["trade-counterparty"] == "many-to-one"
+    invalid = json.loads(json.dumps(gold))
+    invalid["relationships"][0]["hypothesis_id"] = "guessed-join"
+    with pytest.raises(OntologyProposalError, match="no measured overlap"):
+        invalid_proposal, _ = author_proposal(bundle.catalog, goal="Review unusually large trade amounts.",
+                                              model=FakeLuna(invalid))
+
+
+def test_actual_reflex_cli_prepare_approve_and_score_without_runtime_model_calls(tmp_path, monkeypatch, capsys):
+    import reflex.ontology_cli as ontology_cli
+    trade, parties = _write_trade_sources(tmp_path)
+    bundle = profile_sources([trade, parties])
+    gold = _gold_from_catalog(bundle.catalog)
+    reference_path = tmp_path / "gold.json"
+    reference_path.write_text(json.dumps(gold))
+    provider = FakeLuna(gold)
+    monkeypatch.setattr(ontology_cli, "CodexCliChat", lambda **_kwargs: provider)
+    workspace = tmp_path / "run"
+    assert reflex_main(["ontology", "prepare", "--source", str(trade), "--source", str(parties),
+        "--goal", "Review unusually large trade amounts with counterparty context.",
+        "--workspace", str(workspace), "--reference", str(reference_path),
+        "--signal-entity", "trade", "--signal-semantic", "amount", "--time-semantic", "event_time"]) == 0
+    prepare_report = json.loads(capsys.readouterr().out)
+    assert prepare_report["status"] == "staged"
+    assert prepare_report["comparison"]["semantic_field_and_table_mapping_exact"] is True
+    assert prepare_report["comparison"]["relationship_and_cardinality_exact"] is True
+    assert prepare_report["comparison"]["holdout_reaction_decisions_exact"] is True
+    assert prepare_report["comparison"]["candidate_holdout_flags"] == 2
+    with pytest.raises(SystemExit) as blocked:
+        reflex_main(["ontology", "score", "--workspace", str(workspace)])
+    assert blocked.value.code == 2
+    capsys.readouterr()
+    assert reflex_main(["ontology", "approve", "--workspace", str(workspace)]) == 0
+    capsys.readouterr()
+    assert reflex_main(["ontology", "score", "--workspace", str(workspace)]) == 0
+    score_report = json.loads(capsys.readouterr().out)
+    assert score_report["holdout_events_scored"] == 9
+    assert score_report["review_flags"] == 2
+    assert score_report["runtime_llm_calls"] == 0
+    assert score_report["external_actions"] is False
+    assert (workspace / "evidence.duckdb").is_file()
+    changed = json.loads(trade.read_text().splitlines()[0])
+    changed["amount_usd"] += 1
+    trade.write_text(json.dumps(changed) + "\n" + "\n".join(trade.read_text().splitlines()[1:]) + "\n")
+    with pytest.raises(OntologyProposalError, match="source files or schema changed"):
+        assert_candidate_fresh(json.loads((workspace / "candidate.json").read_text()), profile_sources([trade, parties]).catalog)

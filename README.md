@@ -36,7 +36,7 @@ For one local UI to create, replay, approve, and manage review-only agents, run 
 
 The Workbench provisions local admin/reviewer/reader tokens on first launch and stores scoped state and audit history in SQLite. `reflex workbench-soak` measures concurrent SQLite storage retries. `reflex workbench-detector-soak` measures approved deterministic scoring, evidence persistence, latency, memory, review yield, restart, and duplicate replay on saved payment, finance-news, and NYC taxi samples. Neither run has external actions; review yield is not accuracy. See the guide for measured results and limitations.
 
-An optional synthetic Builder example demonstrates a pinned NVIDIA Auto Ontology metadata extractor before REFLEX lens and Reaction authoring. It keeps the business ontology explicitly manual, version-binds it to the Reaction, and requires a separate approval step; setup and limitations are in the [Auto Ontology bridge guide](examples/reflex-builder/auto-ontology/README.md).
+For source-agnostic schema and ontology discovery over CSV, JSON/JSONL, and SQLite, use `reflex ontology`. It profiles field types, nulls, key candidates, units/times, and relationship overlap hypotheses; Luna maps semantic meaning, and a human approves before deterministic replay. The worked two-file trade/counterparty flow is in the [ontology-discovery guide](examples/reflex-builder/ontology-discovery/README.md). The separately pinned [NVIDIA Auto Ontology bridge](examples/reflex-builder/auto-ontology/README.md) demonstrates its optional metadata extractor.
 
 ```bash
 uv run --extra news reflex news-watch --portfolio examples/news-watch/portfolio.json

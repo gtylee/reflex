@@ -1,0 +1,7 @@
+counterparty_id,name,risk_tier,country
+CP001,Northstar Metals,high,US
+CP002,Cedar Bank,standard,GB
+CP003,Blue Harbor Energy,standard,NO
+CP004,Atlas Components,high,DE
+CP005,Silverline Logistics,standard,NL
+CP006,Redwood Capital,standard,US

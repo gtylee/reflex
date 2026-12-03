@@ -11,6 +11,7 @@ or BPI-specific features.
 | [Taxi](taxi/README.md) | Which half-hours are unusually quiet? | Weekday/time-slot peer clusters |
 | [Temperature](temperature/README.md) | Which readings are unusually high or low? | Direction-aware case grouping and weekly queue cap |
 | [BPI 2017](bpi2017/README.md) | Which completed process cases differ from historical profiles? | Case aggregation, outcome-event exclusion, process clusters |
+| [Ontology discovery](ontology-discovery/README.md) | What do fields and observed cross-file keys represent? | Source-agnostic metadata profiles, overlap/cardinality hypotheses, Luna proposal and approval |
 
 Each builder passes normalized `EventWindowFeatures` plus an explicit list of
 candidate implementations to `build_lens_package`. Saved packages contain

@@ -30,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("workbench-soak", help="bounded two-worker local saved-sample soak")
     sub.add_parser("workbench-detector-soak", help="measure approved deterministic lens scoring on saved samples")
     sub.add_parser("auto-ontology-demo", help="optional NVIDIA metadata bridge demo with synthetic payments")
+    sub.add_parser("ontology", help="profile local sources and author a reviewable semantic ontology")
     for name in sorted(CORE_COMMANDS):
         sub.add_parser(name, help="reusable event, SQL Lens, or state operation")
     for name in sorted(EXPERIMENT_COMMANDS):
@@ -77,6 +78,9 @@ def main(argv: list[str] | None = None) -> int:
     if command_args[0] == "auto-ontology-demo":
         from .auto_ontology_bridge import main as auto_ontology_main
         return auto_ontology_main(command_args[1:])
+    if command_args[0] == "ontology":
+        from .ontology_cli import main as ontology_main
+        return ontology_main(command_args[1:])
     if command_args[0] in CORE_COMMANDS:
         from .core.cli import main as core_main
 

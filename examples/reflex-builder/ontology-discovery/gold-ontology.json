@@ -1,0 +1,44 @@
+{
+  "ontology_id": "synthetic-trade-counterparty-reference",
+  "ontology_version": "1",
+  "entities": [
+    {
+      "entity_id": "trade",
+      "label": "Trade",
+      "source_table": "trades",
+      "table_evidence": "source file trades.jsonl",
+      "fields": {
+        "id": {"source_field": "trade_id", "meaning": "Unique identifier for one trade", "evidence": "Column name trade_id and 40 distinct sample values"},
+        "counterparty_key": {"source_field": "counterparty_code", "meaning": "Counterparty reference carried by the trade", "evidence": "Column counterparty_code overlaps the counterparty_id sample"},
+        "amount": {"source_field": "amount_usd", "meaning": "Trade amount explicitly denominated in USD", "evidence": "Column name amount_usd identifies USD units"},
+        "event_time": {"source_field": "occurred_at", "meaning": "Time when the trade occurred", "evidence": "40 of 40 sample values parse as ISO-8601 datetimes"},
+        "side": {"source_field": "side", "meaning": "Trade direction label", "evidence": "Column side has categorical values"}
+      }
+    },
+    {
+      "entity_id": "counterparty",
+      "label": "Counterparty",
+      "source_table": "counterparties",
+      "table_evidence": "source file counterparties.csv",
+      "fields": {
+        "id": {"source_field": "counterparty_id", "meaning": "Unique counterparty identifier", "evidence": "Column counterparty_id has 6 distinct values"},
+        "name": {"source_field": "name", "meaning": "Counterparty display name", "evidence": "Column name is descriptive text"},
+        "risk_tier": {"source_field": "risk_tier", "meaning": "Supplied counterparty risk category", "evidence": "Column risk_tier has categorical values"},
+        "country": {"source_field": "country", "meaning": "Counterparty country code", "evidence": "Column country has categorical values"}
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "relationship_id": "trade-counterparty",
+      "from_entity": "trade",
+      "from_semantic_field": "counterparty_key",
+      "to_entity": "counterparty",
+      "to_semantic_field": "id",
+      "hypothesis_id": "rel:trades.counterparty_code->counterparties.counterparty_id",
+      "meaning": "Each trade references the counterparty code; observed overlap supports this as a join hypothesis, not proof of business meaning.",
+      "evidence": "sample overlap and uniqueness statistics in the linked relationship hypothesis"
+    }
+  ],
+  "open_questions": []
+}

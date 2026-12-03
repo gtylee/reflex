@@ -44,6 +44,22 @@ def test_codex_cli_provider_uses_read_only_temp_workspace_and_typed_output(monke
         chat.reply([{"role": "user", "content": "Second call"}])
 
 
+def test_codex_cli_provider_accepts_bounded_long_json_response(monkeypatch, tmp_path):
+    executable = fake_cli(tmp_path)
+
+    def run(argv, **kwargs):
+        if argv[-1] == "--version":
+            return subprocess.CompletedProcess(argv, 0, "codex-cli test-version", "")
+        payload = "x" * 5000
+        (kwargs["cwd"] / "response.json").write_text(json.dumps({"response": payload}))
+        usage = json.dumps({"input_tokens": 9, "output_tokens": 12}) + "\n"
+        return subprocess.CompletedProcess(argv, 0, usage, "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    chat = CodexCliChat(executable=str(executable), max_calls=1)
+    assert len(chat.reply([{"role": "user", "content": "Return a bounded ontology."}])) == 5000
+
+
 def test_codex_cli_provider_surfaces_nonzero_exit_without_fallback(monkeypatch, tmp_path):
     executable = fake_cli(tmp_path)
 
@@ -78,13 +94,15 @@ def test_codex_cli_provider_surfaces_timeout_and_invalid_structured_output(monke
         if argv[-1] == "--version":
             return subprocess.CompletedProcess(argv, 0, "codex-cli test-version", "")
         (kwargs["cwd"] / "response.json").write_text('{"response": 10, "extra": true}')
-        return subprocess.CompletedProcess(argv, 0, "", "")
+        usage = json.dumps({"input_tokens": 5, "output_tokens": 2}) + "\n"
+        return subprocess.CompletedProcess(argv, 0, usage, "")
 
     monkeypatch.setattr(subprocess, "run", invalid_run)
     chat = CodexCliChat(executable=str(executable))
     with pytest.raises(CodexProviderError, match="failed the required output schema"):
         chat.reply([{"role": "user", "content": "Try this"}])
     assert chat.provider_metadata()["calls"][0]["status"] == "invalid_structured_response"
+    assert chat.provider_metadata()["total_tokens"] == {"prompt_tokens": 5, "completion_tokens": 2}
 
 
 def test_codex_provider_rejects_unbounded_or_fractional_limits(tmp_path):
