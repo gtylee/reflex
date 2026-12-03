@@ -104,6 +104,10 @@ uv run pytest tests/test_workbench_detector_soak.py tests/test_workbench.py test
 
 The Workbench home page explains the event-source → lens → Reaction → reviewer → feedback/replay path and distinguishes design, approval, and runtime. Agent cards display only counts from saved replay reports; detail views retain evidence, governance, approval, and revision controls.
 
+## Optional semantic mapping before Builder authoring
+
+The Workbench points to a separate synthetic example that uses NVIDIA Auto Ontology v1.3.0's actual SQLite schema extractor before REFLEX authors and runs a typed review Reaction. Because the existing Codex Luna CLI is not an HTTP model endpoint accepted by Auto Ontology, the sample business ontology is supplied manually and labeled as such; Auto Ontology does not generate or certify it. The demo verifies its table/column mappings and join against actual metadata, pins the ontology SHA-256 into the Reaction version, requires a separate approval command, and rejects a changed ontology on scoring. The full optional checkout, run steps, measured output, and limitations are in [the Auto Ontology bridge guide](../examples/reflex-builder/auto-ontology/README.md).
+
 Run the focused access and concurrency suite with:
 
 ```bash

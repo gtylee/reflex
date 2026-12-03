@@ -1,0 +1,38 @@
+{
+  "ontology_id": "synthetic-payment-review",
+  "version": "1",
+  "origin": "manually supplied fallback; not generated or certified by NVIDIA Auto Ontology",
+  "description": "Business names and relationship for the synthetic payment review sample.",
+  "concepts": {
+    "payment": {
+      "label": "Payment",
+      "table": "payments",
+      "fields": {
+        "id": "payment_id",
+        "amount": "amount",
+        "status": "status",
+        "account_key": "account_id",
+        "event_time": "created_at"
+      }
+    },
+    "account": {
+      "label": "Account",
+      "table": "accounts",
+      "fields": {
+        "id": "account_id",
+        "risk_tier": "risk_tier"
+      }
+    }
+  },
+  "relationships": [
+    {
+      "id": "payment-account",
+      "from_concept": "payment",
+      "from_field": "account_key",
+      "to_concept": "account",
+      "to_field": "id",
+      "meaning": "Each payment belongs to the account that funded it."
+    }
+  ],
+  "review_goal": "Find unusually large payments that deserve a human exception review."
+}

@@ -831,6 +831,7 @@ HTML = r'''<!doctype html>
 <div class="actions"><button class="btn primary" id="createBtn">Build and replay →</button></div><div id="createError" class="notice error hidden"></div></div>
 <div class="notice">All scoring uses registered, review-only functions. The Workbench listens on localhost and does not trade, publish, or send messages.</div>
 <div id="profileCards"></div></section>
+<div class="notice"><b>Optional semantic grounding demo.</b> A separate synthetic Builder example uses NVIDIA Auto Ontology's pinned local schema extractor, then validates a manually supplied business ontology before authoring a REFLEX Reaction. It requires its own isolated environment and explicit approval. See <code>examples/reflex-builder/auto-ontology/README.md</code>.</div>
 
 <section id="detailView" class="hidden"><div class="card"><div class="agent-head"><div><div class="eyebrow" id="agentType">Review agent</div><h2 id="agentName"></h2><div class="chips"><span class="chip status" id="agentStatus"></span><span class="chip" id="agentVersion"></span><span class="chip" id="agentProvider"></span></div></div><div class="actions" style="margin-top:0"><button class="btn" id="bundleBtn">Download governance bundle</button><button class="btn" id="runBtn">Run / score</button><button class="btn primary" id="approveBtn">Approve version</button></div></div>
 <p id="agentGoal" class="hint"></p><div id="stateNotice" class="notice"></div><div class="metrics" id="metrics"></div></div>
