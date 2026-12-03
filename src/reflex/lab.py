@@ -229,7 +229,9 @@ def main(argv=None) -> int:
     model = OllamaChat() if args.model == "ollama" else _DeterministicPlanChat()
     report = run_lab(domain=args.domain, events=events, chat=model,
                      provider="ollama" if args.model == "ollama" else "deterministic-test-double")
-    Path(args.out).write_text(json.dumps(report, indent=2) + "\n")
+    output_path = Path(args.out)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({"report": args.out, "scenarios": list(report["scenarios"]),
                       "provider": report["provider"]}, indent=2))
     return 0

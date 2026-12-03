@@ -38,7 +38,7 @@ def test_lab_cli_writes_comparison_report(tmp_path):
     events = sample("payment-exception")
     path = tmp_path / "sample.jsonl"
     path.write_text("\n".join(json.dumps(event) for event in events))
-    output = tmp_path / "lab.json"
+    output = tmp_path / "reports" / "reflex-lab" / "lab.json"
     assert main(["--sample", str(path), "--domain", "payment-exception", "--model", "deterministic",
                  "--out", str(output)]) == 0
     report = json.loads(output.read_text())
