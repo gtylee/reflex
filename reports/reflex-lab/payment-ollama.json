@@ -1,0 +1,538 @@
+{
+  "experiment": "reflex-lab-paired-synthetic-v1",
+  "domain": "payment-exception",
+  "input_event_count": 25,
+  "split_counts": {
+    "fit": 15,
+    "selection": 5,
+    "calibration": 2,
+    "heldout": 3
+  },
+  "same_heldout_event_ids": true,
+  "labels_opened_after_predictions": true,
+  "model_budget": {
+    "llm_mapping_only_calls": 1,
+    "llm_condition_selection_calls": 1,
+    "external_tools": 0,
+    "external_actions": 0
+  },
+  "plan": {
+    "locked_rules": {
+      "strategy": "fixed registered upper-tail score",
+      "field": "amount"
+    },
+    "llm_mapping_only": {
+      "strategy": "locked score; conversational field mapping",
+      "field": "amount",
+      "model_reply": "Certainly! When reviewing unusual payment-exception values, it's important to understand the context and the specific exceptions that might be causing issues. However, I can provide some general guidelines on how to identify and categorize these values.\n\n1. **Understand the Purpose and Scope**: Determine what kind of payment-exception values are relevant to your organization. Common types include financial errors, system errors, operational anomalies, and legal or contractual constraints.\n\n2. **Review the Values**: Look for patterns or anomalies in the values. Are there specific values that seem out of place or do not fit with typical practices?\n\n3. **Classify the Values**:\n   - **Error Values**: These are values that are not typically expected or expected, such as a non-existent credit or a negative balance.\n   - **Special Values**: These are values that are unusual or do not fit within the expected format or context, such as a non-existent amount or a negative amount.\n   - **Operational Values**: These are values that represent a specific action or function within the system, such as a missing input or a non-functioning system.\n   - **Legal/Contractual Values**: These are values that are used for legal or contractual purposes and do not match typical practices.\n\n4. **Consider Potential Reasons**:\n   - **System Limitations**: Ensure that the values you are reviewing are not causing any unintended side effects or are within the acceptable limits of the system.\n   - **User Behavior**: Analyze if there are specific users or scenarios where these values are causing unexpected behavior or errors.\n\n5. **Action Plan**: Based on the analysis, take appropriate action. If the values are causing issues, consider implementing a solution or corrective action. If not, it might be useful to report these values to the relevant parties and monitor them closely.\n\nBy following these guidelines, you can effectively identify and categorize unusual payment-exception values in your organization."
+    },
+    "llm_condition_selection": {
+      "strategy": "choose one registered mean/median candidate",
+      "field": "amount",
+      "model_reply": "upper_mean"
+    },
+    "free_form_classification_test_double": {
+      "strategy": "simulated free-form classifier; test double only"
+    }
+  },
+  "lens_selection": {
+    "candidates": [
+      "upper_mean",
+      "upper_median"
+    ],
+    "training_selected": "upper_mean",
+    "llm_selected": "upper_mean",
+    "llm_selection_valid": true,
+    "llm_mapping_valid": false,
+    "selection_metric": "median absolute deviation on later training block",
+    "threshold": null,
+    "calibration_rate": 0.1
+  },
+  "calibration": {
+    "row_count": 2,
+    "requested_alert_rate": 0.1,
+    "attainable_alert_rate": 0.0,
+    "alert_budget_count": 0,
+    "alert_count": 0,
+    "observed_alert_rate": 0.0,
+    "status": "inconclusive_insufficient_calibration_resolution",
+    "threshold": null,
+    "policy": "no_alert_abstain"
+  },
+  "provider": "ollama",
+  "model_call_seconds": 1.7649241648614407,
+  "provider_metadata": {
+    "name": "ollama",
+    "model": "qwen2.5:0.5b",
+    "endpoint": "http://localhost:11434"
+  },
+  "token_cost": {
+    "mapping": {
+      "prompt_eval_count": 49,
+      "eval_count": 387
+    },
+    "condition_selection": {
+      "prompt_eval_count": 49,
+      "eval_count": 3
+    }
+  },
+  "note": "Token usage is model-reported when available; it is not an external billing estimate. All variants use the same offline event inputs. No tools or external actions are available.",
+  "scenarios": {
+    "clean": {
+      "metrics": {
+        "locked_rules": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "test-double",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        },
+        "llm_mapping_only": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "ollama",
+          "model_call_seconds": 1.7649241648614407,
+          "token_cost": 436
+        },
+        "llm_condition_selection": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "ollama",
+          "model_call_seconds": 1.7649241648614407,
+          "token_cost": 52
+        },
+        "typed_review_policy": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "ollama",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        },
+        "free_form_classification_test_double": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 0,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "test-double",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        }
+      },
+      "holdout_count": 3,
+      "label_count": 0,
+      "input_ids": [
+        "payment-023",
+        "payment-024",
+        "payment-025"
+      ],
+      "review_policy": {
+        "candidate": "upper_median",
+        "source_field": "amount",
+        "comparator": ">",
+        "threshold": null,
+        "alert_enabled": false,
+        "abstain_on_missing": true,
+        "review_only": true,
+        "external_actions": false
+      },
+      "evaluation_labels_opened_after_prediction": true,
+      "perturbation": "clean",
+      "evaluator_labels": []
+    },
+    "feature_shift": {
+      "metrics": {
+        "locked_rules": {
+          "correctness": 0.6666666666666666,
+          "precision": 0,
+          "recall": 0.0,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 1,
+          "predictions": [],
+          "label_count": 1,
+          "provider_kind": "test-double",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        },
+        "llm_mapping_only": {
+          "correctness": 0.6666666666666666,
+          "precision": 0,
+          "recall": 0.0,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 1,
+          "predictions": [],
+          "label_count": 1,
+          "provider_kind": "ollama",
+          "model_call_seconds": 1.7649241648614407,
+          "token_cost": 436
+        },
+        "llm_condition_selection": {
+          "correctness": 0.6666666666666666,
+          "precision": 0,
+          "recall": 0.0,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 1,
+          "predictions": [],
+          "label_count": 1,
+          "provider_kind": "ollama",
+          "model_call_seconds": 1.7649241648614407,
+          "token_cost": 52
+        },
+        "typed_review_policy": {
+          "correctness": 0.6666666666666666,
+          "precision": 0,
+          "recall": 0.0,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 1,
+          "predictions": [],
+          "label_count": 1,
+          "provider_kind": "ollama",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        },
+        "free_form_classification_test_double": {
+          "correctness": 0.6666666666666666,
+          "precision": 0,
+          "recall": 0.0,
+          "false_positive_rate": 0.0,
+          "abstentions": 0,
+          "undetected_failures": 1,
+          "predictions": [],
+          "label_count": 1,
+          "provider_kind": "test-double",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        }
+      },
+      "holdout_count": 3,
+      "label_count": 1,
+      "input_ids": [
+        "payment-023",
+        "payment-024",
+        "payment-025"
+      ],
+      "review_policy": {
+        "candidate": "upper_median",
+        "source_field": "amount",
+        "comparator": ">",
+        "threshold": null,
+        "alert_enabled": false,
+        "abstain_on_missing": true,
+        "review_only": true,
+        "external_actions": false
+      },
+      "evaluation_labels_opened_after_prediction": true,
+      "perturbation": "feature_shift",
+      "evaluator_labels": [
+        "payment-023"
+      ]
+    },
+    "wording_shift": {
+      "metrics": {
+        "locked_rules": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "test-double",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        },
+        "llm_mapping_only": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "ollama",
+          "model_call_seconds": 1.7649241648614407,
+          "token_cost": 436
+        },
+        "llm_condition_selection": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "ollama",
+          "model_call_seconds": 1.7649241648614407,
+          "token_cost": 52
+        },
+        "typed_review_policy": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "ollama",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        },
+        "free_form_classification_test_double": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 0,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "test-double",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        }
+      },
+      "holdout_count": 3,
+      "label_count": 0,
+      "input_ids": [
+        "payment-023",
+        "payment-024",
+        "payment-025"
+      ],
+      "review_policy": {
+        "candidate": "upper_median",
+        "source_field": "amount",
+        "comparator": ">",
+        "threshold": null,
+        "alert_enabled": false,
+        "abstain_on_missing": true,
+        "review_only": true,
+        "external_actions": false
+      },
+      "evaluation_labels_opened_after_prediction": true,
+      "perturbation": "wording_shift",
+      "evaluator_labels": []
+    },
+    "source_mix": {
+      "metrics": {
+        "locked_rules": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "test-double",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        },
+        "llm_mapping_only": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "ollama",
+          "model_call_seconds": 1.7649241648614407,
+          "token_cost": 436
+        },
+        "llm_condition_selection": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "ollama",
+          "model_call_seconds": 1.7649241648614407,
+          "token_cost": 52
+        },
+        "typed_review_policy": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "ollama",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        },
+        "free_form_classification_test_double": {
+          "correctness": 1.0,
+          "precision": 0,
+          "recall": null,
+          "false_positive_rate": 0.0,
+          "abstentions": 0,
+          "undetected_failures": 0,
+          "predictions": [],
+          "label_count": 0,
+          "provider_kind": "test-double",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        }
+      },
+      "holdout_count": 3,
+      "label_count": 0,
+      "input_ids": [
+        "payment-023",
+        "payment-024",
+        "payment-025"
+      ],
+      "review_policy": {
+        "candidate": "upper_median",
+        "source_field": "amount",
+        "comparator": ">",
+        "threshold": null,
+        "alert_enabled": false,
+        "abstain_on_missing": true,
+        "review_only": true,
+        "external_actions": false
+      },
+      "evaluation_labels_opened_after_prediction": true,
+      "perturbation": "source_mix",
+      "evaluator_labels": []
+    },
+    "missing_fields": {
+      "metrics": {
+        "locked_rules": {
+          "correctness": 0.6666666666666666,
+          "precision": 0,
+          "recall": 0.0,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 1,
+          "predictions": [],
+          "label_count": 1,
+          "provider_kind": "test-double",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        },
+        "llm_mapping_only": {
+          "correctness": 0.6666666666666666,
+          "precision": 0,
+          "recall": 0.0,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 1,
+          "predictions": [],
+          "label_count": 1,
+          "provider_kind": "ollama",
+          "model_call_seconds": 1.7649241648614407,
+          "token_cost": 436
+        },
+        "llm_condition_selection": {
+          "correctness": 0.6666666666666666,
+          "precision": 0,
+          "recall": 0.0,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 1,
+          "predictions": [],
+          "label_count": 1,
+          "provider_kind": "ollama",
+          "model_call_seconds": 1.7649241648614407,
+          "token_cost": 52
+        },
+        "typed_review_policy": {
+          "correctness": 0.6666666666666666,
+          "precision": 0,
+          "recall": 0.0,
+          "false_positive_rate": 0.0,
+          "abstentions": 3,
+          "undetected_failures": 1,
+          "predictions": [],
+          "label_count": 1,
+          "provider_kind": "ollama",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        },
+        "free_form_classification_test_double": {
+          "correctness": 0.6666666666666666,
+          "precision": 0,
+          "recall": 0.0,
+          "false_positive_rate": 0.0,
+          "abstentions": 0,
+          "undetected_failures": 1,
+          "predictions": [],
+          "label_count": 1,
+          "provider_kind": "test-double",
+          "model_call_seconds": 0.0,
+          "token_cost": null
+        }
+      },
+      "holdout_count": 3,
+      "label_count": 1,
+      "input_ids": [
+        "payment-023",
+        "payment-024",
+        "payment-025"
+      ],
+      "review_policy": {
+        "candidate": "upper_median",
+        "source_field": "amount",
+        "comparator": ">",
+        "threshold": null,
+        "alert_enabled": false,
+        "abstain_on_missing": true,
+        "review_only": true,
+        "external_actions": false
+      },
+      "evaluation_labels_opened_after_prediction": true,
+      "perturbation": "missing_fields",
+      "evaluator_labels": [
+        "payment-023"
+      ]
+    }
+  },
+  "limitations": [
+    "This is not a comparison with a deployable general-purpose agent.",
+    "Synthetic cases do not estimate real-world performance.",
+    "The free-form row is a canned test double, not an actual agent baseline.",
+    "LLM mapping and candidate selection are constrained prompts, not proof of reasoning quality.",
+    "Calibration has 2 rows: requested alert rate 10%, attainable rate 0.0%; status is inconclusive_insufficient_calibration_resolution. Small calibration samples may be inconclusive and force review policies to abstain."
+  ]
+}

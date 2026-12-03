@@ -25,7 +25,8 @@ class LabReviewPolicy(BaseModel):
     candidate: str
     source_field: str
     comparator: str = ">"
-    threshold: float
+    threshold: float | None
+    alert_enabled: bool = True
     abstain_on_missing: bool = True
     review_only: bool = True
     external_actions: bool = False
@@ -61,7 +62,28 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
     # Calibration cutoff uses a stable chronological block; test labels stay separate.
     cal_values = values(calibration)
     cal_scores = [max(0, (v - frozen_center) / scale) for v in cal_values]
-    threshold = sorted(cal_scores)[max(0, int(.9 * len(cal_scores)) - 1)]
+    requested_alert_rate = .10
+    calibration_alert_budget = int(requested_alert_rate * len(cal_scores))
+    attainable_alert_rate = calibration_alert_budget / len(cal_scores) if cal_scores else 0.0
+    if calibration_alert_budget == 0:
+        # A threshold estimated from fewer than ten calibration rows cannot
+        # support even one alert while respecting the requested 10% budget.
+        # Mark the run inconclusive and make the policy explicitly no-alert.
+        threshold = None
+        calibration_alert_count = 0
+        calibration_alert_rate = 0.0
+        calibration_status = "inconclusive_insufficient_calibration_resolution"
+        alert_enabled = False
+    else:
+        # Strict greater-than scoring means choosing the value just below the
+        # permitted upper tail yields at most the integer alert budget, even
+        # when calibration scores tie.
+        threshold = sorted(cal_scores)[len(cal_scores) - calibration_alert_budget - 1]
+        calibration_alert_count = sum(score > threshold for score in cal_scores)
+        calibration_alert_rate = calibration_alert_count / len(cal_scores)
+        calibration_status = ("calibrated" if attainable_alert_rate >= requested_alert_rate
+                              else "calibrated_rate_resolution_limited")
+        alert_enabled = True
 
     # Four bounded plans use identical holdout rows and no tools or actions.
     plans = {
@@ -97,6 +119,13 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
             if name == "llm_mapping_only" and not mapping_valid or name == "llm_condition_selection" and not selection_valid:
                 predictions[name], abstained[name] = set(), {row["event_id"] for row in held}
                 continue
+            if not alert_enabled:
+                predictions[name], abstained[name] = set(), {row["event_id"] for row in held}
+                if name == "typed_review_policy":
+                    policy = LabReviewPolicy(candidate=selected_name, source_field=field,
+                                             threshold=None, alert_enabled=False)
+                    scenario_policies[scenario] = policy.model_dump(mode="json")
+                continue
             selected_center = center if selected_name.endswith("median") else candidates[selected_name]
             output, abstentions = set(), set()
             for row in held:
@@ -109,7 +138,8 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
                     output.add(row["event_id"])
             predictions[name], abstained[name] = output, abstentions
             if name == "typed_review_policy":
-                policy = LabReviewPolicy(candidate=selected_name, source_field=field, threshold=threshold)
+                policy = LabReviewPolicy(candidate=selected_name, source_field=field,
+                                         threshold=threshold, alert_enabled=alert_enabled)
                 scenario_policies[scenario] = policy.model_dump(mode="json")
         # A deliberately simple simulated baseline, labelled as a test double.
         predictions["free_form_classification_test_double"] = set()
@@ -149,7 +179,16 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
                 "llm_selection_valid": selection_valid,
                 "llm_mapping_valid": mapping_valid,
                 "selection_metric": "median absolute deviation on later training block",
-                "threshold": threshold, "calibration_rate": .1},
+                "threshold": threshold, "calibration_rate": requested_alert_rate},
+            "calibration": {"row_count": len(calibration),
+                "requested_alert_rate": requested_alert_rate,
+                "attainable_alert_rate": attainable_alert_rate,
+                "alert_budget_count": calibration_alert_budget,
+                "alert_count": calibration_alert_count,
+                "observed_alert_rate": calibration_alert_rate,
+                "status": calibration_status,
+                "threshold": threshold,
+                "policy": "threshold" if alert_enabled else "no_alert_abstain"},
             "provider": provider, "model_call_seconds": model_latency,
             "provider_metadata": {"name": provider, "model": getattr(chat, "model", None),
                                   "endpoint": getattr(chat, "endpoint", None)},
@@ -158,7 +197,10 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
             "scenarios": scored_scenarios, "limitations": ["This is not a comparison with a deployable general-purpose agent.",
                 "Synthetic cases do not estimate real-world performance.",
                 "The free-form row is a canned test double, not an actual agent baseline.",
-                "LLM mapping and candidate selection are constrained prompts, not proof of reasoning quality."]}
+                "LLM mapping and candidate selection are constrained prompts, not proof of reasoning quality.",
+                f"Calibration has {len(calibration)} rows: requested alert rate {requested_alert_rate:.0%}, "
+                f"attainable rate {attainable_alert_rate:.1%}; status is {calibration_status}. "
+                "Small calibration samples may be inconclusive and force review policies to abstain."]}
 
 
 def _stress(domain: str, holdout: list[dict[str, Any]], scenario: str):
