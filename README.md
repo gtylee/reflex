@@ -32,6 +32,8 @@ The news demo uses synthetic data and a local simulated publisher. The discovery
 
 The [portfolio news watcher](docs/news-watch.md) reads six public finance feeds through MCP and writes a ranked manager brief with source links, signed holding weights, shared factor exposures and review questions. After the one-time setup, run a single poll or add `--interval 900` for continuous monitoring.
 
+For one local UI to create, replay, approve, and manage review-only agents, run `uv run reflex workbench`. It brings together the existing finance-news shadow workflow, synthetic payment/news Builder, and installed NYC taxi NAB adapter. See the [REFLEX Workbench guide](docs/workbench.md) for setup and limits.
+
 ```bash
 uv run --extra news reflex news-watch --portfolio examples/news-watch/portfolio.json
 ```

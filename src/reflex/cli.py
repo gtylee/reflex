@@ -26,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("news-watch", help="poll finance news for portfolio exposures and write a PM brief")
     sub.add_parser("builder", help="conversational review-lens authoring")
     sub.add_parser("lab", help="offline, paired synthetic review-policy comparison")
+    sub.add_parser("workbench", help="local web UI for review-only agents")
     for name in sorted(CORE_COMMANDS):
         sub.add_parser(name, help="reusable event, SQL Lens, or state operation")
     for name in sorted(EXPERIMENT_COMMANDS):
@@ -55,6 +56,15 @@ def main(argv: list[str] | None = None) -> int:
         from .lab import main as lab_main
 
         return lab_main(command_args[1:])
+    if command_args[0] == "workbench":
+        import argparse
+        parser = argparse.ArgumentParser(prog="reflex workbench", description="Start the localhost-only REFLEX UI")
+        parser.add_argument("--host", default="127.0.0.1", help="loopback address only")
+        parser.add_argument("--port", type=int, default=8765)
+        args = parser.parse_args(command_args[1:])
+        from .workbench import serve
+        serve(args.host, args.port)
+        return 0
     if command_args[0] in CORE_COMMANDS:
         from .core.cli import main as core_main
 
