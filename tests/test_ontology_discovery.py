@@ -121,6 +121,18 @@ def test_sqlite_uses_same_catalog_contract_and_preserves_declared_fk(tmp_path):
     assert reverse.proposed_cardinality == "one-to-many"
 
 
+def test_pascal_case_identifier_names_produce_relationship_hypotheses(tmp_path):
+    orders = tmp_path / "orders.csv"
+    parties = tmp_path / "parties.csv"
+    orders.write_text("OrderID,CustomerID\n1,A\n2,A\n3,B\n", encoding="utf-8")
+    parties.write_text("CustomerID\nA\nB\n", encoding="utf-8")
+    bundle = profile_sources([orders, parties])
+    relation = next(item for item in bundle.catalog.relationship_hypotheses
+                    if item.hypothesis_id == "rel:orders.CustomerID->parties.CustomerID")
+    assert relation.proposed_cardinality == "many-to-one"
+    assert relation.source_match_rate == 1.0
+
+
 def test_numeric_taxonomy_codes_are_categorical_and_numeric_ids_are_strings(tmp_path):
     path = tmp_path / "codes.csv"
     path.write_text("event_code,quad_class,global_event_id,amount_usd\n01,2,123,5.5\n040,1,124,7.5\n")

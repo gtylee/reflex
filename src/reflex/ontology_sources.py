@@ -121,8 +121,18 @@ def _value_key(value: Any) -> str:
 
 
 def _normalize_name(value: str) -> str:
-    name = re.sub(r"[^a-z0-9]+", "_", value.casefold()).strip("_")
+    # Split camel/Pascal case before folding. Real database schemas commonly
+    # use CustomerID while CSV/export conventions use customer_id; without
+    # this step equal names were missed and no relationship hypothesis formed.
+    split_case = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", value)
+    name = re.sub(r"[^a-z0-9]+", "_", split_case.casefold()).strip("_")
     return re.sub(r"(?:_id|_key|_code|_ref|_reference)$", "", name)
+
+
+def _has_key_suffix(value: str) -> bool:
+    split_case = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", value)
+    name = re.sub(r"[^a-z0-9]+", "_", split_case.casefold()).strip("_")
+    return bool(re.search(r"(?:^|_)(?:id|key|code|ref|reference)$", name))
 
 
 def _infer_type(values: list[Any]) -> tuple[str, int, tuple[str, ...]]:
@@ -308,8 +318,7 @@ def _hypotheses(tables: list[TableProfile], values_by_table: dict[str, dict[str,
                     target_unique = len(right_set) / len(right_vals)
                     source_unique = profiles[(source.name, left.name)].uniqueness_ratio
                     name_match = _normalize_name(left.name) == _normalize_name(right.name)
-                    keyish = bool(re.search(r"(?:^|_)(?:id|key|code|ref|reference)$", left.name.casefold())
-                                  or re.search(r"(?:^|_)(?:id|key|code|ref|reference)$", right.name.casefold()))
+                    keyish = _has_key_suffix(left.name) or _has_key_suffix(right.name)
                     is_declared = (source.name, left.name, target.name, right.name) in declared
                     if not is_declared and (not keyish or not name_match):
                         continue
