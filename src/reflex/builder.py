@@ -11,6 +11,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from math import ceil
 from pathlib import Path
 from typing import Any, Literal, Protocol
 from urllib.request import Request, urlopen
@@ -19,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .contracts.reactions import FunctionRef, ReactionDefinition, ReactionNode
 from .core.models.events import ObservationEvent, stable_id
 from .registry import FunctionRegistry
+from .builder_profiles import load_package, score as score_profile, train_package
 
 
 class BuilderSpec(BaseModel):
@@ -28,9 +30,8 @@ class BuilderSpec(BaseModel):
     domain: Literal["payment-exception", "portfolio-news"]
     goal: str = Field(min_length=8, max_length=500)
     rationale: str = Field(min_length=8, max_length=500)
-    source_field: str
-    comparator: Literal["greater_than", "equals", "contains"]
-    threshold: float | str
+    source_field: str = Field(min_length=1, max_length=100)
+    review_rate: float = Field(gt=0, lt=.5)
     review_only: Literal[True] = True
     function_ref: str
     version: int = Field(ge=1)
@@ -75,6 +76,8 @@ class BuilderSession:
     replay: dict[str, Any] | None = None
     approved: bool = False
     revision: int = 0
+    package: Any = None
+    package_path: Path | None = None
 
     def load_jsonl(self, path: str | Path) -> int:
         rows = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
@@ -84,6 +87,8 @@ class BuilderSession:
             raise ValueError("sample must contain JSON event objects")
         self.events = rows
         self.spec = self.replay = None
+        self.package = None
+        self.package_path = None
         self.approved = False
         return len(rows)
 
@@ -94,20 +99,24 @@ class BuilderSession:
         return response
 
     def propose(self, *, domain: str, goal: str, rationale: str,
-                source_field: str, comparator: str, threshold: float | str) -> BuilderSpec:
+                source_field: str, review_rate: float = .1) -> BuilderSpec:
         if not self.events:
             raise ValueError("load historical JSONL events before proposing a lens")
-        supported = {"payment-exception": ("payment.exception.review@1", {"amount", "status", "exception_code"}),
-                     "portfolio-news": ("portfolio.news.review@1", {"companies", "themes", "headline"})}
+        supported = {"payment-exception": ("payment.exception.review@1", {"amount"}),
+                     "portfolio-news": ("portfolio.news.review@1", {"portfolio_overlap"})}
         if domain not in supported:
             raise ValueError("unsupported goal domain; choose payment-exception or portfolio-news")
         function_ref, fields = supported[domain]
-        if source_field not in fields or not any(source_field in row.get("attributes", row) for row in self.events):
+        supported_row = (lambda row: "amount" in row.get("attributes", row)) if domain == "payment-exception" else (
+            lambda row: all(key in row.get("attributes", row) for key in ("companies", "portfolio_holdings")))
+        if source_field not in fields or not all(supported_row(row) for row in self.events):
             raise ValueError(f"sample does not support field {source_field!r}")
         self.revision += 1
         self.spec = BuilderSpec(domain=domain, goal=goal, rationale=rationale, source_field=source_field,
-                                comparator=comparator, threshold=threshold, function_ref=function_ref,
+                                review_rate=review_rate, function_ref=function_ref,
                                 version=self.revision)
+        self.package = train_package(self.events, domain=domain, source_field=source_field,
+                                     goal=goal, review_rate=review_rate)
         self.approved = False
         self.replay = self._replay()
         return self.spec
@@ -115,12 +124,15 @@ class BuilderSession:
     def refine(self, **changes: Any) -> BuilderSpec:
         if self.spec is None:
             raise ValueError("propose a lens before refining")
-        allowed = {"goal", "rationale", "source_field", "comparator", "threshold"}
+        allowed = {"goal", "rationale", "source_field", "review_rate"}
         if set(changes) - allowed:
-            raise ValueError("only goal, rationale, source field, comparator, or threshold can be refined")
+            raise ValueError("only goal, rationale, source field, or review rate can be refined")
         self.revision += 1
         self.spec = BuilderSpec.model_validate({**self.spec.model_dump(), **changes,
                                                 "version": self.revision})
+        self.package = train_package(self.events, domain=self.spec.domain,
+                                     source_field=self.spec.source_field,
+                                     goal=self.spec.goal, review_rate=self.spec.review_rate)
         self.approved = False
         self.replay = self._replay()
         return self.spec
@@ -129,12 +141,16 @@ class BuilderSession:
         if self.spec is None or self.replay is None:
             raise ValueError("build and replay a proposal before approval")
         self.approved = True
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        package_path = target.with_name(target.stem + f".v{self.spec.version}.lens.json")
+        self.package.save(package_path)
+        self.package_path = package_path
         output = {"spec": self.spec.model_dump(mode="json"), "approved": True,
                   "approved_at": datetime.now(timezone.utc).isoformat(),
                   "replay": self.replay,
+                  "lens_package": package_path.name,
                   "safety": "review-only; no external action is enabled"}
-        target = Path(path)
-        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(output, indent=2) + "\n")
         return target
 
@@ -148,6 +164,8 @@ class BuilderSession:
         session.spec = BuilderSpec.model_validate(record["spec"])
         session.revision = session.spec.version
         session.replay = record["replay"]
+        session.package_path = Path(path).parent / record["lens_package"]
+        session.package = load_package(str(session.package_path), session.spec.domain)
         session.approved = True
         return session
 
@@ -196,19 +214,11 @@ class BuilderSession:
 
     def _score(self, event: dict[str, Any]) -> dict[str, Any]:
         assert self.spec is not None
-        attrs = event.get("attributes", event)
-        observed = attrs.get(self.spec.source_field)
-        if observed is None:
-            raise ValueError(f"event is missing {self.spec.source_field!r}")
-        if self.spec.comparator == "greater_than":
-            flagged = float(observed) > float(self.spec.threshold)
-        elif self.spec.comparator == "equals":
-            flagged = str(observed) == str(self.spec.threshold)
-        else:
-            flagged = str(self.spec.threshold).lower() in str(observed).lower()
-        return {"event_id": event.get("event_id"), "observed": observed,
-                "is_anomaly": flagged, "action": "review" if flagged else "record",
-                "evidence": [event.get("event_id")], "review_only": True}
+        if self.package is None:
+            raise ValueError("the fitted lens package is unavailable")
+        result = score_profile(self.package, self.spec.domain, self.spec.source_field, event)
+        return {**result, "action": "review" if result["is_anomaly"] else "record",
+                "review_only": True}
 
     def _replay(self) -> dict[str, Any]:
         scored = [(event, self._score(event)) for event in self.events]
@@ -218,8 +228,20 @@ class BuilderSession:
             match = next(((event, result) for event, result in scored if result["is_anomaly"] is wanted), None)
             if match:
                 examples.append({"event": match[0], "result": match[1]})
+        manifest = self.package.manifest if self.package is not None else {}
+        requested_rate = manifest.get("calibration_rate")
         return {"event_count": len(scored), "alert_count": len(alerts),
-                "alert_rate": len(alerts) / len(scored), "review_budget": len(scored),
+                "alert_rate": len(alerts) / len(scored),
+                "review_budget": {"calibration_rate": requested_rate,
+                                  "equivalent_reviews_for_sample": ceil(len(scored) * requested_rate)
+                                  if requested_rate is not None else None},
+                "calibration": {"requested_review_rate": manifest.get("calibration_rate"),
+                                "calibration_rows": manifest.get("calibration_row_count"),
+                                "calibration_alerts": manifest.get("calibration_alert_count"),
+                                "threshold": manifest.get("threshold"),
+                                "candidate_selection": manifest.get("candidate_selection"),
+                                "selected_candidate": manifest.get("candidate_ref"),
+                                "source_fingerprint": manifest.get("source_fingerprint")},
                 "examples": examples,
                 "warning": "Historical replay is illustrative; labels were not supplied or used."}
 

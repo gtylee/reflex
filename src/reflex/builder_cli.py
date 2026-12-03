@@ -18,12 +18,11 @@ def main(argv: list[str] | None = None) -> int:
     session = BuilderSession(model=model)
     print(f"Loaded {session.load_jsonl(args.sample)} historical events.")
     print(model.reply([{"role": "user", "content": "Introduce this local REFLEX Builder in one sentence and ask me what I want reviewed."}]))
-    print("Describe goal, rationale, domain (payment-exception or portfolio-news), field, comparator (greater_than/equals/contains), and threshold. Type approve only after reviewing replay.")
+    print("Describe the review goal and reason. The historical sample will fit and calibrate a detector; the review rate is its calibration budget.")
     values = {}
-    for name in ("domain", "goal", "rationale", "source_field", "comparator", "threshold"):
+    for name in ("domain", "goal", "rationale", "source_field"):
         values[name] = input(f"{name.replace('_', ' ').title()}: ").strip()
-    if values["comparator"] == "greater_than":
-        values["threshold"] = float(values["threshold"])
+    values["review_rate"] = float(input("Target calibration review rate (for example 0.10): ").strip())
     session.propose(**values)
     print(json.dumps({"proposal": session.spec.model_dump(mode="json"), "replay": session.replay}, indent=2))
     while True:
@@ -36,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         if command.startswith("refine ") and "=" in command:
             key, value = command[7:].split("=", 1)
             try:
-                if key == "threshold" and session.spec.comparator == "greater_than":
+                if key == "review_rate":
                     value = float(value)
                 session.refine(**{key: value})
                 print(json.dumps({"proposal": session.spec.model_dump(mode="json"), "replay": session.replay}, indent=2))

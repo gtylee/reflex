@@ -1,3 +1,25 @@
-{"event_id":"payment-001","event_type":"payment.review","event_time":"2026-11-01T09:00:00Z","attributes":{"amount":1200,"status":"exception","exception_code":"LIMIT"}}
-{"event_id":"payment-002","event_type":"payment.review","event_time":"2026-11-01T09:05:00Z","attributes":{"amount":180,"status":"settled","exception_code":""}}
-{"event_id":"payment-003","event_type":"payment.review","event_time":"2026-11-01T09:10:00Z","attributes":{"amount":80,"status":"exception","exception_code":"MISSING_REFERENCE"}}
+{"event_id": "payment-001", "event_type": "payment.review", "event_time": "2026-11-01T09:00:00Z", "entity_ids": ["acct-1"], "attributes": {"amount": 40, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-002", "event_type": "payment.review", "event_time": "2026-11-01T09:05:00Z", "entity_ids": ["acct-2"], "attributes": {"amount": 55, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-003", "event_type": "payment.review", "event_time": "2026-11-01T09:10:00Z", "entity_ids": ["acct-3"], "attributes": {"amount": 62, "status": "exception", "exception_code": "REVIEW"}}
+{"event_id": "payment-004", "event_type": "payment.review", "event_time": "2026-11-01T09:15:00Z", "entity_ids": ["acct-4"], "attributes": {"amount": 48, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-005", "event_type": "payment.review", "event_time": "2026-11-01T09:20:00Z", "entity_ids": ["acct-1"], "attributes": {"amount": 70, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-006", "event_type": "payment.review", "event_time": "2026-11-01T09:25:00Z", "entity_ids": ["acct-2"], "attributes": {"amount": 51, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-007", "event_type": "payment.review", "event_time": "2026-11-01T09:30:00Z", "entity_ids": ["acct-3"], "attributes": {"amount": 59, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-008", "event_type": "payment.review", "event_time": "2026-11-01T09:35:00Z", "entity_ids": ["acct-4"], "attributes": {"amount": 44, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-009", "event_type": "payment.review", "event_time": "2026-11-01T09:40:00Z", "entity_ids": ["acct-1"], "attributes": {"amount": 66, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-010", "event_type": "payment.review", "event_time": "2026-11-01T09:45:00Z", "entity_ids": ["acct-2"], "attributes": {"amount": 53, "status": "exception", "exception_code": "REVIEW"}}
+{"event_id": "payment-011", "event_type": "payment.review", "event_time": "2026-11-01T09:50:00Z", "entity_ids": ["acct-3"], "attributes": {"amount": 57, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-012", "event_type": "payment.review", "event_time": "2026-11-01T09:55:00Z", "entity_ids": ["acct-4"], "attributes": {"amount": 61, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-013", "event_type": "payment.review", "event_time": "2026-11-01T10:00:00Z", "entity_ids": ["acct-1"], "attributes": {"amount": 46, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-014", "event_type": "payment.review", "event_time": "2026-11-01T10:05:00Z", "entity_ids": ["acct-2"], "attributes": {"amount": 68, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-015", "event_type": "payment.review", "event_time": "2026-11-01T10:10:00Z", "entity_ids": ["acct-3"], "attributes": {"amount": 50, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-016", "event_type": "payment.review", "event_time": "2026-11-01T10:15:00Z", "entity_ids": ["acct-4"], "attributes": {"amount": 56, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-017", "event_type": "payment.review", "event_time": "2026-11-01T10:20:00Z", "entity_ids": ["acct-1"], "attributes": {"amount": 63, "status": "exception", "exception_code": "REVIEW"}}
+{"event_id": "payment-018", "event_type": "payment.review", "event_time": "2026-11-01T10:25:00Z", "entity_ids": ["acct-2"], "attributes": {"amount": 43, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-019", "event_type": "payment.review", "event_time": "2026-11-01T10:30:00Z", "entity_ids": ["acct-3"], "attributes": {"amount": 420, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-020", "event_type": "payment.review", "event_time": "2026-11-01T10:35:00Z", "entity_ids": ["acct-4"], "attributes": {"amount": 52, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-021", "event_type": "payment.review", "event_time": "2026-11-01T10:40:00Z", "entity_ids": ["acct-1"], "attributes": {"amount": 58, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-022", "event_type": "payment.review", "event_time": "2026-11-01T10:45:00Z", "entity_ids": ["acct-2"], "attributes": {"amount": 47, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-023", "event_type": "payment.review", "event_time": "2026-11-01T10:50:00Z", "entity_ids": ["acct-3"], "attributes": {"amount": 65, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-024", "event_type": "payment.review", "event_time": "2026-11-01T10:55:00Z", "entity_ids": ["acct-4"], "attributes": {"amount": 54, "status": "settled", "exception_code": ""}}
+{"event_id": "payment-025", "event_type": "payment.review", "event_time": "2026-11-01T11:00:00Z", "entity_ids": ["acct-1"], "attributes": {"amount": 58, "status": "exception", "exception_code": "REVIEW"}}
