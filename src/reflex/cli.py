@@ -24,6 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("news-watch", help="poll finance news for portfolio exposures and write a PM brief")
+    sub.add_parser("builder", help="conversational review-lens authoring")
     for name in sorted(CORE_COMMANDS):
         sub.add_parser(name, help="reusable event, SQL Lens, or state operation")
     for name in sorted(EXPERIMENT_COMMANDS):
@@ -45,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     if command_args[0] in {"-h", "--help"}:
         build_parser().parse_args(command_args)
         return 0
+    if command_args[0] == "builder":
+        from .builder_cli import main as builder_main
+
+        return builder_main(command_args[1:])
     if command_args[0] in CORE_COMMANDS:
         from .core.cli import main as core_main
 

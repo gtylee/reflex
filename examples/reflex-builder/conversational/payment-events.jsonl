@@ -1,0 +1,3 @@
+{"event_id":"payment-001","event_type":"payment.review","event_time":"2026-11-01T09:00:00Z","attributes":{"amount":1200,"status":"exception","exception_code":"LIMIT"}}
+{"event_id":"payment-002","event_type":"payment.review","event_time":"2026-11-01T09:05:00Z","attributes":{"amount":180,"status":"settled","exception_code":""}}
+{"event_id":"payment-003","event_type":"payment.review","event_time":"2026-11-01T09:10:00Z","attributes":{"amount":80,"status":"exception","exception_code":"MISSING_REFERENCE"}}

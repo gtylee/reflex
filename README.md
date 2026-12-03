@@ -79,6 +79,17 @@ uv run reflex experiments discovery benchmark correlation-shift --out reports/re
 
 The correlation-shift report pairs the same held-out cases across a legacy univariate lens and calibration-selected correlation and multivariate lenses. A–E run recording now requires pinned input-file hashes and a saved output artifact for each recorded run; it still does not execute the external agent variants.
 
+## Conversational REFLEX Builder
+
+Try the local, review-only authoring walkthrough with an event sample:
+
+```bash
+uv run reflex builder --sample examples/reflex-builder/conversational/payment-events.jsonl \
+  --out payment-review.json
+```
+
+The CLI uses Ollama at `http://localhost:11434` by default. Set `REFLEX_OLLAMA_MODEL` and optionally `REFLEX_OLLAMA_URL`; pass `--model deterministic` for an offline walkthrough. The guide, synthetic payment and news files are in [`examples/reflex-builder/conversational/`](examples/reflex-builder/conversational/README.md). The saved threshold specification must be reviewed and explicitly approved. It emits review observations only and does not perform external actions.
+
 ## Code map
 
 | Location | What it contains |

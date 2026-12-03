@@ -1,0 +1,227 @@
+"""Local, review-first conversational REFLEX authoring workflow.
+
+The conversation may clarify a goal, but executable functions always come from
+the host's allow-listed registry. This first pass deliberately supports two
+small, transparent review profiles and never sends external actions.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal, Protocol
+from urllib.request import Request, urlopen
+
+from pydantic import BaseModel, ConfigDict, Field
+from .contracts.reactions import FunctionRef, ReactionDefinition, ReactionNode
+from .core.models.events import ObservationEvent, stable_id
+from .registry import FunctionRegistry
+
+
+class BuilderSpec(BaseModel):
+    """Typed, inspectable proposal persisted after explicit human approval."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    domain: Literal["payment-exception", "portfolio-news"]
+    goal: str = Field(min_length=8, max_length=500)
+    rationale: str = Field(min_length=8, max_length=500)
+    source_field: str
+    comparator: Literal["greater_than", "equals", "contains"]
+    threshold: float | str
+    review_only: Literal[True] = True
+    function_ref: str
+    version: int = Field(ge=1)
+
+
+class ChatModel(Protocol):
+    def reply(self, messages: list[dict[str, str]]) -> str: ...
+
+
+class DeterministicChat:
+    """Predictable conversational test model; it cannot author executable code."""
+
+    def reply(self, messages: list[dict[str, str]]) -> str:
+        return "I can prepare a review-only proposal from fields in your sample. What field marks a payment exception or relevant portfolio news, and what should trigger review?"
+
+
+class OllamaChat:
+    """Minimal local Ollama chat client configured by REFLEX_OLLAMA_* variables."""
+
+    def __init__(self, endpoint: str | None = None, model: str | None = None, timeout: float = 60):
+        self.endpoint = (endpoint or os.getenv("REFLEX_OLLAMA_URL", "http://localhost:11434" )).rstrip("/")
+        self.model = model or os.getenv("REFLEX_OLLAMA_MODEL", "qwen2.5:0.5b")
+        self.timeout = timeout
+
+    def reply(self, messages: list[dict[str, str]]) -> str:
+        body = json.dumps({"model": self.model, "messages": messages, "stream": False}).encode()
+        request = Request(self.endpoint + "/api/chat", data=body,
+                          headers={"Content-Type": "application/json"}, method="POST")
+        with urlopen(request, timeout=self.timeout) as response:
+            payload = json.loads(response.read())
+        return str(payload["message"]["content"])
+
+
+@dataclass
+class BuilderSession:
+    """Conversation plus one proposed, replayed, and explicitly approved spec."""
+
+    model: ChatModel = field(default_factory=DeterministicChat)
+    messages: list[dict[str, str]] = field(default_factory=list)
+    events: list[dict[str, Any]] = field(default_factory=list)
+    spec: BuilderSpec | None = None
+    replay: dict[str, Any] | None = None
+    approved: bool = False
+    revision: int = 0
+
+    def load_jsonl(self, path: str | Path) -> int:
+        rows = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+        if not rows:
+            raise ValueError("sample file has no event records")
+        if any(not isinstance(row, dict) for row in rows):
+            raise ValueError("sample must contain JSON event objects")
+        self.events = rows
+        self.spec = self.replay = None
+        self.approved = False
+        return len(rows)
+
+    def chat(self, text: str) -> str:
+        self.messages.append({"role": "user", "content": text})
+        response = self.model.reply(self.messages)
+        self.messages.append({"role": "assistant", "content": response})
+        return response
+
+    def propose(self, *, domain: str, goal: str, rationale: str,
+                source_field: str, comparator: str, threshold: float | str) -> BuilderSpec:
+        if not self.events:
+            raise ValueError("load historical JSONL events before proposing a lens")
+        supported = {"payment-exception": ("payment.exception.review@1", {"amount", "status", "exception_code"}),
+                     "portfolio-news": ("portfolio.news.review@1", {"companies", "themes", "headline"})}
+        if domain not in supported:
+            raise ValueError("unsupported goal domain; choose payment-exception or portfolio-news")
+        function_ref, fields = supported[domain]
+        if source_field not in fields or not any(source_field in row.get("attributes", row) for row in self.events):
+            raise ValueError(f"sample does not support field {source_field!r}")
+        self.revision += 1
+        self.spec = BuilderSpec(domain=domain, goal=goal, rationale=rationale, source_field=source_field,
+                                comparator=comparator, threshold=threshold, function_ref=function_ref,
+                                version=self.revision)
+        self.approved = False
+        self.replay = self._replay()
+        return self.spec
+
+    def refine(self, **changes: Any) -> BuilderSpec:
+        if self.spec is None:
+            raise ValueError("propose a lens before refining")
+        allowed = {"goal", "rationale", "source_field", "comparator", "threshold"}
+        if set(changes) - allowed:
+            raise ValueError("only goal, rationale, source field, comparator, or threshold can be refined")
+        self.revision += 1
+        self.spec = BuilderSpec.model_validate({**self.spec.model_dump(), **changes,
+                                                "version": self.revision})
+        self.approved = False
+        self.replay = self._replay()
+        return self.spec
+
+    def approve(self, path: str | Path) -> Path:
+        if self.spec is None or self.replay is None:
+            raise ValueError("build and replay a proposal before approval")
+        self.approved = True
+        output = {"spec": self.spec.model_dump(mode="json"), "approved": True,
+                  "approved_at": datetime.now(timezone.utc).isoformat(),
+                  "replay": self.replay,
+                  "safety": "review-only; no external action is enabled"}
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(output, indent=2) + "\n")
+        return target
+
+    @classmethod
+    def load_approved(cls, path: str | Path, *, model: ChatModel | None = None) -> "BuilderSession":
+        """Restore an approved, typed configuration without restoring code."""
+        record = json.loads(Path(path).read_text())
+        if record.get("approved") is not True or record.get("safety") != "review-only; no external action is enabled":
+            raise ValueError("saved builder configuration is not approved and review-only")
+        session = cls(model=model or DeterministicChat())
+        session.spec = BuilderSpec.model_validate(record["spec"])
+        session.revision = session.spec.version
+        session.replay = record["replay"]
+        session.approved = True
+        return session
+
+    def score_new(self, event: dict[str, Any]) -> dict[str, Any]:
+        if not self.approved or self.spec is None:
+            raise ValueError("approval is required before scoring new events")
+        return self._score(event)
+
+    def reaction(self) -> ReactionDefinition:
+        """Return the typed review-only Reaction represented by the approved spec."""
+        if not self.approved or self.spec is None:
+            raise ValueError("approval is required before creating a Reaction")
+        return ReactionDefinition(
+            reaction_id="reflex.builder." + self.spec.domain,
+            version=str(self.spec.version), subscriptions=("payment.review",) if self.spec.domain == "payment-exception" else ("news.story",),
+            nodes=(ReactionNode(node_id="review", function=FunctionRef(
+                function_id=self.spec.function_ref.rsplit("@", 1)[0],
+                version=self.spec.function_ref.rsplit("@", 1)[1], kind="lens"),
+                accepts_event_types=("payment.review",) if self.spec.domain == "payment-exception" else ("news.story",)),),
+        )
+
+    def function_registry(self) -> FunctionRegistry:
+        """Bind only the approved, fixed review function to the allow-list."""
+        if not self.approved or self.spec is None:
+            raise ValueError("approval is required before registering a function")
+        registry = FunctionRegistry()
+        ref = self.spec.function_ref.rsplit("@", 1)
+        function_ref = FunctionRef(function_id=ref[0], version=ref[1], kind="lens")
+
+        def review(event, _state):
+            result = self.score_new(event.model_dump(mode="json"))
+            observed = ObservationEvent(
+                event_id=stable_id(function_ref.ref, event.event_id, str(self.spec.version)),
+                event_type="observation.builder_review", event_time=event.event_time,
+                entity_ids=event.entity_ids, source="reflex-builder:" + function_ref.ref,
+                parent_event_ids=(event.event_id,), causation_id=event.event_id,
+                lens_id=function_ref.function_id, lens_version=function_ref.version,
+                subject=event.entity_ids[0] if event.entity_ids else event.event_id,
+                payload={"value": result, "action": "review" if result["is_anomaly"] else "record",
+                         "external_action_enabled": False})
+            return [observed]
+
+        registry.register(function_ref, review, description="Review-only approved Builder lens",
+                          provider="reflex.builder", provider_version="1")
+        return registry
+
+    def _score(self, event: dict[str, Any]) -> dict[str, Any]:
+        assert self.spec is not None
+        attrs = event.get("attributes", event)
+        observed = attrs.get(self.spec.source_field)
+        if observed is None:
+            raise ValueError(f"event is missing {self.spec.source_field!r}")
+        if self.spec.comparator == "greater_than":
+            flagged = float(observed) > float(self.spec.threshold)
+        elif self.spec.comparator == "equals":
+            flagged = str(observed) == str(self.spec.threshold)
+        else:
+            flagged = str(self.spec.threshold).lower() in str(observed).lower()
+        return {"event_id": event.get("event_id"), "observed": observed,
+                "is_anomaly": flagged, "action": "review" if flagged else "record",
+                "evidence": [event.get("event_id")], "review_only": True}
+
+    def _replay(self) -> dict[str, Any]:
+        scored = [(event, self._score(event)) for event in self.events]
+        alerts = [result for _, result in scored if result["is_anomaly"]]
+        examples = []
+        for wanted in (True, False):
+            match = next(((event, result) for event, result in scored if result["is_anomaly"] is wanted), None)
+            if match:
+                examples.append({"event": match[0], "result": match[1]})
+        return {"event_count": len(scored), "alert_count": len(alerts),
+                "alert_rate": len(alerts) / len(scored), "review_budget": len(scored),
+                "examples": examples,
+                "warning": "Historical replay is illustrative; labels were not supplied or used."}
+
+
+__all__ = ["BuilderSpec", "BuilderSession", "ChatModel", "DeterministicChat", "OllamaChat"]
