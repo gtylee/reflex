@@ -31,3 +31,19 @@ The Evidence tab links finance stories to their publisher URLs and shows source 
 ## Limits
 
 This is a local research workbench, not a production service. Agent records and plain-language conversation notes persist between server restarts. Dataset selection is limited to installed, listed profiles. The UI reports only counts and measurements produced by the existing adapters. A replay score is a review lead, not a verified anomaly, trading signal, or measured real-world performance claim.
+
+## Recovery and governance evidence
+
+The review page has **Download governance bundle**. It exports a JSON record with the agent identity and profile, source path/hash and evidenced event IDs, typed Reaction or proposal and digest, approved policy file digest, provider metadata and digest, current version and approval timestamp, reviewer correction and timestamp, latest decision/run, and the replay report. NYC taxi exports omit holdout prediction rows. The envelope contains a SHA-256 integrity digest; `reflex.workbench.verify_governance_bundle(bundle)` verifies that the exported bytes have not changed after export. This detects accidental/tampering edits to the bundle; it does not independently prove source authenticity or reviewer identity.
+
+The local ledger's ordering and retry contract is explicit: identical event IDs with identical contents are idempotent; reusing an ID with different contents rejects the batch. Late and reordered events are accepted. Replay reads committed records in `(event_time, event_id)` order, regardless of arrival order. There is no watermark, so REFLEX does not claim a feed is complete or that late data will not arrive. `EventStore.add_events` commits each supplied batch transactionally. The acceptance check kills a writer after one committed batch and before its next batch, restarts the ledger, and retries the input; it does not simulate power loss in the middle of a filesystem or DuckDB page write.
+
+Run the bounded resilience and Workbench end-to-end acceptance pack with:
+
+```bash
+uv run pytest tests/test_workbench_resilience.py tests/test_workbench.py -q
+```
+
+It exercises payment, taxi (when the local NAB source is installed), and saved portfolio-news flows; a process stop/restart; exact duplicate and conflicting-ID behavior; late/reordered replay; an unapproved revision rollback to the saved approved version; and scoring from an approved typed config while the conversational provider is unavailable. Synthetic results remain review-only. A staged revision can be rejected from the UI; rejection restores the prior saved policy and keeps the rejection in the governance record.
+
+These checks do not establish cross-machine identity, access control for multiple users, concurrent multi-process write safety, production throughput, crash consistency for arbitrary storage failures, live feed completeness, or production service availability. The news watcher is a local shadow reviewer and can poll an installed read-only source, but these acceptance checks do not assert a live provider was reachable.

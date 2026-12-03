@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import closing
 from copy import deepcopy
 from datetime import datetime, timezone
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import shutil
@@ -328,6 +329,7 @@ def _approve(agent_id: str) -> dict[str, Any]:
     if record["profile"] == "live-news":
         result = news_lifecycle.approve(Portfolio.model_validate_json(PORTFOLIO_PATH.read_text()),
                                         Path(record["out_dir"]), record["candidate_id"])
+        record["approved_at"] = datetime.now(timezone.utc).isoformat()
         record["version"] = result["version"]
         record["status"] = "shadow"
     else:
@@ -337,6 +339,8 @@ def _approve(agent_id: str) -> dict[str, Any]:
         record["session"] = session
         record["config_path"] = str(saved)
         record["status"] = "approved"
+        record["approved_at"] = datetime.now(timezone.utc).isoformat()
+        record["approved_report"] = deepcopy(record.get("report"))
         record["version"] = f"v{session.spec.version}" if isinstance(session, BuilderSession) else f"v{session.version}"
     _save_agent(record)
     return _agent_view(record)
@@ -388,6 +392,7 @@ def _score(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
                                      limit=min(max(int(payload.get("limit", 2)), 1), 5))
         queue = _news_queue(Path(record["out_dir"]))
         record["last_run"] = {**result, "review_queue": queue}
+        record["last_run_at"] = datetime.now(timezone.utc).isoformat()
         record["status"] = "shadow"
         _save_agent(record)
         return {"agent": _agent_view(record), "run": result,
@@ -405,6 +410,7 @@ def _score(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     else:
         result = session.score_new(event)
     record["last_score"] = result
+    record["last_score_at"] = datetime.now(timezone.utc).isoformat()
     _save_agent(record)
     return {"agent": _agent_view(record), "result": result}
 
@@ -446,6 +452,7 @@ def _feedback(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         replay = news_lifecycle.correction_replay(
             Portfolio.model_validate_json(PORTFOLIO_PATH.read_text()), Path(record["out_dir"]), candidate["feedback_id"])
         record["feedback"] = replay
+        record["feedback"]["recorded_at"] = datetime.now(timezone.utc).isoformat()
         if candidate.get("provider_metadata"):
             record["provider_metadata"] = candidate["provider_metadata"]
     else:
@@ -496,6 +503,7 @@ def _feedback(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
                         "note": "Reviewer context is linked as provenance; holdout labels remain unavailable."}
             record["report"] = report
         record["feedback"] = feedback
+        record["feedback"]["recorded_at"] = datetime.now(timezone.utc).isoformat()
         record["session"] = session
         record["status"] = "staged revision"
         record["version"] = f"v{session.spec.version}" if isinstance(session, BuilderSession) else f"v{session.version}"
@@ -513,6 +521,7 @@ def _approve_feedback(agent_id: str) -> dict[str, Any]:
                 Portfolio.model_validate_json(PORTFOLIO_PATH.read_text()), Path(record["out_dir"]), candidate["feedback_id"])
             record["feedback"] = result
             record["version"] = news_lifecycle.get_reaction(Path(record["out_dir"]), record["candidate_id"])["version"]
+            record["approved_at"] = datetime.now(timezone.utc).isoformat()
             _save_agent(record)
             return {"agent": _agent_view(record), "feedback": result}
         raise ValueError("replay a reviewer correction before approving it")
@@ -522,8 +531,36 @@ def _approve_feedback(agent_id: str) -> dict[str, Any]:
     record["session"] = session
     record["config_path"] = str(config_path)
     record["status"] = "approved"
+    record["approved_at"] = datetime.now(timezone.utc).isoformat()
+    record["approved_report"] = deepcopy(record.get("report"))
     record["version"] = f"v{session.spec.version}" if isinstance(session, BuilderSession) else f"v{session.version}"
     candidate["status"] = "approved"
+    candidate["approved_at"] = datetime.now(timezone.utc).isoformat()
+    record["feedback"] = candidate
+    _save_agent(record)
+    return {"agent": _agent_view(record), "feedback": candidate}
+
+
+def _reject_feedback(agent_id: str) -> dict[str, Any]:
+    """Discard a staged revision and restore the last approved local snapshot."""
+    record = _restore_agent(agent_id)
+    candidate = record.get("feedback")
+    if not candidate:
+        raise ValueError("there is no reviewer revision to reject")
+    if record["profile"] == "live-news":
+        candidate = news_lifecycle.reject_correction(Path(record["out_dir"]), candidate["feedback_id"])
+        record["status"] = "shadow"
+    else:
+        if candidate.get("status") != "replayed_pending_approval":
+            raise ValueError("only a replayed, unapproved revision can be rejected")
+        candidate["status"] = "rejected"
+        candidate["rejected_at"] = datetime.now(timezone.utc).isoformat()
+        session = _restore_session({**record, "status": "approved"})
+        record["session"] = session
+        record["status"] = "approved"
+        record["version"] = f"v{session.spec.version}" if isinstance(session, BuilderSession) else f"v{session.version}"
+        record["report"] = deepcopy(record.get("approved_report"))
+        _SESSIONS[agent_id] = session
     record["feedback"] = candidate
     _save_agent(record)
     return {"agent": _agent_view(record), "feedback": candidate}
@@ -541,6 +578,63 @@ def _agent_detail(agent_id: str) -> dict[str, Any]:
             "feedback": record.get("feedback"), "last_run": record.get("last_run"),
             "last_score": record.get("last_score"), "conversation": record.get("conversation", []),
             "profile": next((p for p in _profiles() if p["id"] == record["profile"]), {})}
+
+
+def _canonical_digest(value: Any) -> str:
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+def governance_bundle(agent_id: str) -> dict[str, Any]:
+    """Build a self-contained, content-addressed governance record for one agent."""
+    record = _restore_agent(agent_id)
+    report = record.get("report") or {}
+    source_path = Path(record.get("sample_path") or record.get("source", ""))
+    if record.get("profile") == "live-news":
+        source_path = Path(record["out_dir"]) / "events.duckdb"
+    source_digest = sha256(source_path.read_bytes()).hexdigest() if source_path.is_file() else None
+    config_path = Path(record["config_path"]) if record.get("config_path") else None
+    config_digest = sha256(config_path.read_bytes()).hexdigest() if config_path and config_path.is_file() else None
+    candidate = report.get("candidate") if isinstance(report.get("candidate"), dict) else {}
+    reaction = candidate.get("reaction") or report.get("proposal") or {}
+    safe_report = deepcopy(report)
+    if record.get("profile") == "nyc-taxi":
+        safe_report.pop("holdout_predictions", None)
+    source_ids: set[str] = set()
+    def collect_ids(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key in {"event_id", "evidence_id"} and isinstance(item, str):
+                    source_ids.add(item)
+                collect_ids(item)
+        elif isinstance(value, (tuple, list)):
+            for item in value:
+                collect_ids(item)
+    collect_ids(safe_report)
+    collect_ids(record.get("feedback"))
+    collect_ids(record.get("last_score"))
+    provider_metadata = record.get("provider_metadata") or {}
+    payload = {
+        "schema": "reflex.governance-bundle.v1",
+        "agent": {key: record.get(key) for key in ("agent_id", "name", "profile", "goal", "rationale", "source", "status", "version", "provider", "created_at", "approved_at", "last_score_at", "last_run_at")},
+        "source": {"path": record.get("source"), "sha256": source_digest, "event_ids": sorted(source_ids)},
+        "reaction": {"definition": reaction, "sha256": _canonical_digest(reaction) if reaction else None},
+        "policy": {"config_path": _display_path(config_path) if config_path else None, "sha256": config_digest},
+        "provider": {"metadata": provider_metadata, "sha256": _canonical_digest(provider_metadata)},
+        "approval": {"status": record.get("status"), "version": record.get("version"), "approved_at": record.get("approved_at")},
+        "reviewer_feedback": record.get("feedback"),
+        "decisions": {"last_score": record.get("last_score"), "last_run": record.get("last_run")},
+        "replay": safe_report,
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+    }
+    return {**payload, "integrity": {"algorithm": "sha256", "digest": _canonical_digest(payload)}}
+
+
+def verify_governance_bundle(bundle: dict[str, Any]) -> bool:
+    """Verify the envelope digest, not the truth of source claims."""
+    if bundle.get("schema") != "reflex.governance-bundle.v1" or bundle.get("integrity", {}).get("algorithm") != "sha256":
+        return False
+    payload = {key: value for key, value in bundle.items() if key != "integrity"}
+    return bundle["integrity"].get("digest") == _canonical_digest(payload)
 
 
 def _chat(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -610,12 +704,12 @@ HTML = r'''<!doctype html>
 <div class="notice">All scoring uses registered, review-only functions. The Workbench listens on localhost and does not trade, publish, or send messages.</div>
 <div id="profileCards"></div></section>
 
-<section id="detailView" class="hidden"><div class="card"><div class="agent-head"><div><div class="eyebrow" id="agentType">Review agent</div><h2 id="agentName"></h2><div class="chips"><span class="chip status" id="agentStatus"></span><span class="chip" id="agentVersion"></span><span class="chip" id="agentProvider"></span></div></div><div class="actions" style="margin-top:0"><button class="btn" id="runBtn">Run / score</button><button class="btn primary" id="approveBtn">Approve version</button></div></div>
+<section id="detailView" class="hidden"><div class="card"><div class="agent-head"><div><div class="eyebrow" id="agentType">Review agent</div><h2 id="agentName"></h2><div class="chips"><span class="chip status" id="agentStatus"></span><span class="chip" id="agentVersion"></span><span class="chip" id="agentProvider"></span></div></div><div class="actions" style="margin-top:0"><button class="btn" id="bundleBtn">Download governance bundle</button><button class="btn" id="runBtn">Run / score</button><button class="btn primary" id="approveBtn">Approve version</button></div></div>
 <p id="agentGoal" class="hint"></p><div id="stateNotice" class="notice"></div><div class="metrics" id="metrics"></div></div>
 <div class="tabs" role="tablist"><button class="tab active" data-tab="replay">Replay</button><button class="tab" data-tab="evidence">Evidence</button><button class="tab" data-tab="feedback">Feedback & revision</button><button class="tab" data-tab="activity">Activity</button></div>
 <section class="tab-panel active" id="panel-replay"><div class="card"><h3>Historical replay</h3><p class="hint">Review examples and the measured counts before approval. Hidden labels are never used to fit the proposal.</p><div id="replayContent"></div></div><div class="card"><h3>Clarify in plain language</h3><p class="hint">Ask about the profile or explain the goal. Replies do not change the registered scoring function; use Feedback to stage a replayed revision.</p><div id="chatHistory"></div><div class="field"><label for="chatMessage">Your message</label><textarea id="chatMessage" placeholder="Can this distinguish a one-off low point from a sustained quiet period?"></textarea></div><div class="actions"><button class="btn" id="chatBtn">Send clarification</button></div></div></section>
 <section class="tab-panel" id="panel-evidence"><div class="card"><h3>Evidence and review queue</h3><div id="evidenceContent"></div></div></section>
-<section class="tab-panel" id="panel-feedback"><div class="card"><h3>Record reviewer context</h3><p class="hint">Choose evidence, describe the correction, then inspect the revised replay. A correction is only active after separate approval.</p><div class="form-grid"><div class="field"><label for="feedbackEvent">Evidence event</label><select id="feedbackEvent"></select></div><div class="field"><label for="feedbackRate">Revised review budget</label><select id="feedbackRate"><option value="0.01">1%</option><option value="0.02">2%</option><option value="0.05" selected>5%</option><option value="0.1">10%</option><option value="0.2">20%</option></select></div><div class="field full"><label for="feedbackContext">Reviewer context</label><textarea id="feedbackContext" placeholder="Why should this evidence change the review process? Include scope or validity context."></textarea></div></div><div class="actions"><button class="btn primary" id="feedbackBtn">Stage revision and replay</button><button class="btn" id="approveFeedbackBtn">Approve revision</button></div><div id="feedbackResult"></div></div></section>
+<section class="tab-panel" id="panel-feedback"><div class="card"><h3>Record reviewer context</h3><p class="hint">Choose evidence, describe the correction, then inspect the revised replay. A correction is only active after separate approval.</p><div class="form-grid"><div class="field"><label for="feedbackEvent">Evidence event</label><select id="feedbackEvent"></select></div><div class="field"><label for="feedbackRate">Revised review budget</label><select id="feedbackRate"><option value="0.01">1%</option><option value="0.02">2%</option><option value="0.05" selected>5%</option><option value="0.1">10%</option><option value="0.2">20%</option></select></div><div class="field full"><label for="feedbackContext">Reviewer context</label><textarea id="feedbackContext" placeholder="Why should this evidence change the review process? Include scope or validity context."></textarea></div></div><div class="actions"><button class="btn primary" id="feedbackBtn">Stage revision and replay</button><button class="btn" id="approveFeedbackBtn">Approve revision</button><button class="btn" id="rejectFeedbackBtn">Reject and restore approved version</button></div><div id="feedbackResult"></div></div></section>
 <section class="tab-panel" id="panel-activity"><div class="card"><h3>Version and provider record</h3><div id="activityContent"></div></div></section>
 <div class="footer-note">A review score is a lead for human inspection, not a verified anomaly or investment conclusion.</div></section>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
@@ -638,15 +732,17 @@ const cal=sum.calibration;$("#metrics").innerHTML=metric(a.profile==="live-news"
 const calDetails=cal?(cal.split_counts?`<b>Chronological splits</b><span>${esc(JSON.stringify(cal.split_counts))}</span><b>Calibration policy</b><span>${esc(cal.review_rate)} · ${esc(cal.calibration_alerts)} calibration alerts</span>`:`<b>Calibration sample</b><span>${esc(cal.calibration_rows)} rows · requested ${esc(cal.requested_review_rate)} review rate · ${esc(cal.calibration_alerts)} alerts</span><b>Selected candidate</b><span>${esc(cal.selected_candidate)}</span>`):"";const examples=a.profile==="live-news"?(r.replay?.examples||[]):a.profile==="nyc-taxi"?(sum.examples||[]):(r.replay?.examples||[]);const conversation=r.conversation?`<div class="notice"><b>Conversation note</b><br>${esc(r.conversation)}</div>`:r.candidate?.summary?`<div class="notice"><b>Goal mapping</b><br>${esc(r.candidate.summary)}</div>`:"";$("#replayContent").innerHTML=`${conversation}<div class="kv"><b>Goal</b><span>${esc(a.goal)}</span><b>Source</b><span>${esc(a.source)}</span>${calDetails}<b>Limit</b><span>${esc(sum.limitation||"Historical feed or synthetic replay; no expert labels supplied.")}</span></div><hr class="separator">${examples.length?examples.map(exampleCard).join(""):`<div class="empty">No matching examples in this saved replay.</div>`}`;
 $("#chatHistory").innerHTML=(current.conversation||[]).map(c=>`<div class="evidence"><b>You</b><p>${esc(c.user)}</p><b>Workbench</b><p>${esc(c.assistant)}</p></div>`).join("");
 const liveQueue=current.last_run?.review_queue||[];const liveScore=current.last_score?`<div class="notice"><b>Latest new event score</b><br>${esc(JSON.stringify(current.last_score))}</div>`:"";const queueMarkup=liveQueue.length?`<div class="notice">Latest local poll · ${esc(current.last_run.new_native_events)} new article editions · ${esc(liveQueue.length)} stored findings</div>${liveQueue.map(exampleCard).join("")}`:"";$("#evidenceContent").innerHTML=liveScore+queueMarkup+(examples.length?examples.map(exampleCard).join(""):`<div class="empty">Run the approved agent to add current evidence.</div>`);const select=$("#feedbackEvent");const rows=a.profile==="live-news"?(r.replay?.examples||[]):a.profile==="nyc-taxi"?(sum.examples||[]):(r.replay?.examples||[]);select.innerHTML=rows.map(x=>{const e=x.event||x;const id=e.event_id||x.event_id||x.evidence_ids?.[0]||"";const title=e.attributes?.headline||e.headline||id;return `<option value="${esc(id)}">${esc(title)} · ${esc(id)}</option>`}).join("");if(!rows.length)select.innerHTML="<option value=''>No source evidence available</option>";
-$("#feedbackResult").innerHTML=current.feedback?`<div class="notice ${current.feedback.status==="approved"?"":"warn"}"><b>${esc(current.feedback.status)}</b> · ${esc(current.feedback.note||current.feedback.summary||"")}<br>Before ${esc(current.feedback.before_alerts??current.feedback.replay?.would_suppress_review_findings??"—")} · after ${esc(current.feedback.after_alerts??current.feedback.replay?.affected_events??"—")}</div>`:"";$("#approveFeedbackBtn").disabled=!(current.feedback&&(current.feedback.status==="replayed_pending_approval"||current.feedback.status==="proposed"));
+$("#feedbackResult").innerHTML=current.feedback?`<div class="notice ${current.feedback.status==="approved"?"":"warn"}"><b>${esc(current.feedback.status)}</b> · ${esc(current.feedback.note||current.feedback.summary||"")}<br>Before ${esc(current.feedback.before_alerts??current.feedback.replay?.would_suppress_review_findings??"—")} · after ${esc(current.feedback.after_alerts??current.feedback.replay?.affected_events??"—")}</div>`:"";$("#approveFeedbackBtn").disabled=!(current.feedback&&(current.feedback.status==="replayed_pending_approval"||current.feedback.status==="proposed"));$("#rejectFeedbackBtn").disabled=!(current.feedback&&(current.feedback.status==="replayed_pending_approval"||current.feedback.status==="proposed"));
 const pm=a.provider_metadata||{};$("#activityContent").innerHTML=`<div class="kv"><b>Agent ID</b><span class="mono">${esc(a.agent_id)}</span><b>Created</b><span>${esc(a.created_at)}</span><b>Provider</b><span>${esc(pm.provider||a.provider)}</span><b>Calls used</b><span>${esc(pm.calls_used??0)} ${pm.total_tokens?"· tokens "+esc(JSON.stringify(pm.total_tokens)):""}</span><b>Safety</b><span>Review only · no tools or external actions</span><b>Stored data</b><span>${esc(a.source)}</span></div>`;}
 $("#newNav").onclick=showCreate;$("#agentsNav").onclick=()=>{showCreate();if(agents.length)openAgent(agents[0].agent_id)};document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{document.querySelectorAll(".tab,.tab-panel").forEach(x=>x.classList.remove("active"));btn.classList.add("active");$("#panel-"+btn.dataset.tab).classList.add("active")});
 $("#createBtn").onclick=async()=>{const btn=$("#createBtn");btn.disabled=true;$("#createError").classList.add("hidden");try{const created=await api("/api/agents",{profile:$("#profile").value,name:$("#name").value,goal:$("#goal").value,rationale:$("#rationale").value,provider:$("#provider").value,review_rate:Number($("#reviewRate").value)});await refresh();await openAgent(created.agent_id);toast("Agent staged. Review the replay before approval.")}catch(e){$("#createError").textContent=e.message;$("#createError").classList.remove("hidden")}finally{btn.disabled=false}};
+$("#bundleBtn").onclick=async()=>{try{const bundle=await api("/api/agents/"+current.agent.agent_id+"/governance");const blob=new Blob([JSON.stringify(bundle,null,2)],{type:"application/json"});const link=document.createElement("a");link.href=URL.createObjectURL(blob);link.download=current.agent.agent_id+"-governance.json";link.click();URL.revokeObjectURL(link.href);toast("Governance bundle downloaded with SHA-256 integrity digest.")}catch(e){toast(e.message)}};
 $("#approveBtn").onclick=async()=>{try{await api(`/api/agents/${current.agent.agent_id}/approve`,{});await openAgent(current.agent.agent_id);await refresh();toast("Approved version saved locally.")}catch(e){toast(e.message)}};
 $("#runBtn").onclick=async()=>{const a=current.agent;try{let body={};if(a.profile==="live-news"){body={source:"ft",limit:2}}else{const value=prompt(a.profile==="nyc-taxi"?"Taxi passengers for the next half-hour sample":"Numeric event value to score",a.profile==="nyc-taxi"?"0":"420");if(value===null)return;const now=new Date().toISOString();body={event:{event_id:"workbench-new-"+Date.now(),event_type:a.profile==="nyc-taxi"?"nyc_taxi.passengers":"payment.review",event_time:now,entity_ids:["workbench-demo"],attributes:a.profile==="nyc-taxi"?{passengers:Number(value)}:{amount:Number(value)}}}}const result=await api(`/api/agents/${a.agent_id}/score`,body);current.last_run=result.run||null;current.last_score=result.result||null;await openAgent(a.agent_id);toast(a.profile==="live-news"?`Poll complete · ${result.run.new_native_events} new source editions.`:`Scored new event · ${result.result.action||"review"}.`)}catch(e){toast(e.message)}};
 $("#feedbackBtn").onclick=async()=>{try{const result=await api(`/api/agents/${current.agent.agent_id}/feedback`,{event_id:$("#feedbackEvent").value,context:$("#feedbackContext").value,review_rate:Number($("#feedbackRate").value)});await openAgent(current.agent.agent_id);document.querySelector('[data-tab="feedback"]').click();toast("Revision staged. Inspect its replay before approval.")}catch(e){$("#feedbackResult").innerHTML=`<div class="notice error">${esc(e.message)}</div>`}};
 $("#chatBtn").onclick=async()=>{const message=$("#chatMessage").value;try{await api(`/api/agents/${current.agent.agent_id}/chat`,{message});$("#chatMessage").value="";await openAgent(current.agent.agent_id);document.querySelector('[data-tab="replay"]').click();toast("Clarification saved. The scoring profile did not change.")}catch(e){toast(e.message)}};
 $("#approveFeedbackBtn").onclick=async()=>{try{await api(`/api/agents/${current.agent.agent_id}/feedback/approve`,{});await openAgent(current.agent.agent_id);document.querySelector('[data-tab="feedback"]').click();await refresh();toast("Reviewer revision approved and versioned.")}catch(e){toast(e.message)}};
+$("#rejectFeedbackBtn").onclick=async()=>{try{await api("/api/agents/"+current.agent.agent_id+"/feedback/reject",{});await openAgent(current.agent.agent_id);document.querySelector('[data-tab="feedback"]').click();await refresh();toast("Revision rejected; approved version restored.")}catch(e){toast(e.message)}};
 refresh().catch(e=>toast(e.message));
 </script></body></html>'''
 
@@ -691,12 +787,21 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/agents":
             self._json(200, _list_agents())
             return
+        if parsed.path.startswith("/api/agents/") and parsed.path.endswith("/governance"):
+            agent_id = parsed.path.split("/")[3]
+            try:
+                self._json(200, governance_bundle(agent_id))
+            except ValueError as error:
+                self._json(404, {"error": str(error)})
+            return
         if parsed.path.startswith("/api/agents/"):
             agent_id = parsed.path.split("/")[3]
             try:
                 self._json(200, _agent_detail(agent_id))
             except ValueError as error:
                 self._json(404, {"error": str(error)})
+            except Exception:
+                self._json(500, {"error": "Workbench read failed; see local server output."})
             return
         self._json(404, {"error": "not found"})
 
@@ -727,6 +832,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, _feedback(path[2], payload))
             elif len(path) == 5 and path[:2] == ["api", "agents"] and path[3:] == ["feedback", "approve"]:
                 self._json(200, _approve_feedback(path[2]))
+            elif len(path) == 5 and path[:2] == ["api", "agents"] and path[3:] == ["feedback", "reject"]:
+                self._json(200, _reject_feedback(path[2]))
             else:
                 self._json(404, {"error": "not found"})
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, CodexProviderError) as error:

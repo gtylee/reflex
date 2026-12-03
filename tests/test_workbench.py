@@ -46,7 +46,7 @@ def post(base, path, payload):
 
 def test_workbench_payment_journey_stages_reviews_approves_scores_and_revises(local_ui):
     status, headers, html = get(local_ui, "/")
-    assert status == 200 and b"REFLEX Workbench" in html
+    assert status == 200 and b"REFLEX Workbench" in html and b"Download governance bundle" in html
     assert headers["Content-Security-Policy"]
     _, profiles_headers, profiles_body = get(local_ui, "/api/profiles")
     profiles = json.loads(profiles_body)
@@ -90,6 +90,18 @@ def test_workbench_payment_journey_stages_reviews_approves_scores_and_revises(lo
     assert finalized["feedback"]["status"] == "approved"
     assert {a["agent_id"] for a in json.loads(get(local_ui, "/api/agents")[2])} == {agent_id}
 
+    status, _, body = get(local_ui, f"/api/agents/{agent_id}/governance")
+    bundle = json.loads(body)
+    assert status == 200 and workbench.verify_governance_bundle(bundle)
+    assert bundle["agent"]["agent_id"] == agent_id
+    assert bundle["reaction"]["sha256"] and bundle["policy"]["sha256"]
+    assert bundle["approval"]["version"] == "v2"
+    assert bundle["reviewer_feedback"]["recorded_at"]
+    assert bundle["reviewer_feedback"]["approved_at"]
+    tampered = json.loads(json.dumps(bundle))
+    tampered["agent"]["goal"] = "altered"
+    assert not workbench.verify_governance_bundle(tampered)
+
 
 def test_workbench_taxi_reuses_nab_adapter_and_limits_bind(local_ui):
     if not workbench.TAXI_SOURCE.is_file():
@@ -111,6 +123,9 @@ def test_workbench_taxi_reuses_nab_adapter_and_limits_bind(local_ui):
         "event_time": "2014-11-02T12:00:00Z", "entity_ids": ["nyc-taxi"],
         "attributes": {"passengers": 0}}})
     assert scored["result"]["is_anomaly"] is True
+    bundle = json.loads(get(local_ui, f"/api/agents/{created['agent_id']}/governance")[2])
+    assert workbench.verify_governance_bundle(bundle)
+    assert bundle["source"]["sha256"]
     with pytest.raises(ValueError, match="only binds to localhost"):
         workbench.serve("0.0.0.0", 8765)
 
@@ -142,3 +157,34 @@ def test_workbench_news_uses_saved_replay_and_exact_headline_feedback(local_ui, 
     assert final["agent"]["status"] == "shadow"
     assert final["agent"]["version"] == "v2"
     assert final["feedback"]["status"] == "approved"
+    _, staged_again = post(local_ui, f"/api/agents/{agent_id}/feedback", {
+        "event_id": event.event_id, "context": "Keep this scoped correction for reviewer decision.",
+        "review_rate": .05})
+    assert staged_again["feedback"]["status"] == "proposed"
+    _, rejected = post(local_ui, f"/api/agents/{agent_id}/feedback/reject", {})
+    assert rejected["agent"]["version"] == "v2"
+    assert rejected["agent"]["status"] == "shadow"
+    assert rejected["feedback"]["status"] == "rejected"
+
+
+def test_workbench_rejected_revision_restores_approved_version(local_ui):
+    _, created = post(local_ui, "/api/agents", {
+        "profile": "payment-exception", "goal": "Review unusually large payment exceptions",
+        "rationale": "Rare high values deserve human investigation.",
+        "provider": "deterministic", "review_rate": .2})
+    agent_id = created["agent_id"]
+    post(local_ui, f"/api/agents/{agent_id}/approve", {})
+    event = {"event_id": "rollback-score", "event_type": "payment.review",
+             "event_time": "2026-12-03T12:00:00Z", "entity_ids": ["acct-demo"],
+             "attributes": {"amount": 420, "status": "exception"}}
+    original = post(local_ui, f"/api/agents/{agent_id}/score", {"event": event})[1]["result"]
+    staged = post(local_ui, f"/api/agents/{agent_id}/feedback", {
+        "event_id": "payment-019", "context": "This amount came from a known scheduled settlement.",
+        "review_rate": .1})[1]
+    assert staged["agent"]["version"] == "v2"
+    rejected = post(local_ui, f"/api/agents/{agent_id}/feedback/reject", {})[1]
+    assert rejected["agent"]["version"] == "v1"
+    assert rejected["agent"]["status"] == "approved"
+    assert rejected["feedback"]["status"] == "rejected"
+    session = workbench._restore_session(workbench._restore_agent(agent_id))
+    assert session.score_new(event) == original

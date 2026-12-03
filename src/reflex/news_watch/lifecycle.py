@@ -258,6 +258,18 @@ def approve_correction(portfolio: Portfolio, out: Path, feedback_id: str) -> dic
     return record
 
 
+def reject_correction(out: Path, feedback_id: str) -> dict:
+    """Close an unapproved correction candidate without activating its knowledge."""
+    record = _get_feedback(out, feedback_id)
+    if record["status"] not in {"proposed", "replayed_pending_approval"}:
+        raise ValueError("only an unapproved correction can be rejected")
+    record["status"] = "rejected"
+    record["rejected_at"] = datetime.now(timezone.utc).isoformat()
+    _set(out, "knowledge", FEEDBACK_PREFIX + feedback_id, record,
+         "human rejected reviewer correction candidate")
+    return record
+
+
 def _get_feedback(out: Path, feedback_id: str) -> dict:
     record = _knowledge(out).get(FEEDBACK_PREFIX + feedback_id)
     if not record:
