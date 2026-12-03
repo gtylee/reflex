@@ -1,0 +1,29 @@
+{
+  "application": "reflex.frontieror",
+  "application_version": "0.1.0",
+  "created_at": "2026-12-03T09:47:41.770281+00:00",
+  "data_status": "synthetic schema-compatible instances; challenge downloads and checkers require sign-in; no account created",
+  "evaluator_version": "local-evaluator@0.1.0",
+  "generator_version": "frontieror-generator@0.1.0",
+  "limits": {
+    "cpu_seconds_per_instance": 60,
+    "memory_bytes_requested": 4294967296,
+    "memory_limit_enforced": false,
+    "memory_limit_note": "The current managed macOS host rejects RLIMIT_AS changes; no hard 4 GiB address-space cap was applied.",
+    "network": "not provided to generated candidate; imports statically allowlisted",
+    "tools": "none",
+    "wall_seconds_per_instance": 63
+  },
+  "policy": {
+    "id": "frontieror.research-review",
+    "rules": [
+      "record feasible outputs",
+      "investigate invalid or timed out candidates",
+      "defer unsupported claims beyond synthetic schema checks"
+    ],
+    "version": "0.1.0"
+  },
+  "run_id": "frontieror-20261203T094741770109Z-23",
+  "seed": 23,
+  "workflow_version": "1.0.0"
+}

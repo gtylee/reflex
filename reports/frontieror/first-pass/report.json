@@ -1,0 +1,163 @@
+{
+  "claim_boundary": "Synthetic feasibility demonstration only; not a leaderboard result or challenge-verifier result.",
+  "platform": {
+    "python": "3.13.3",
+    "system": "macOS-26.5-arm64-arm-64bit-Mach-O"
+  },
+  "problem_results": {
+    "barnhart2000": {
+      "candidate": {
+        "generator": "frontieror-generator@0.1.0",
+        "label": "deterministic template baseline; no manual post-generation edits",
+        "library_sha256": "96a6ffe9aff08552c4ccd8fc922574de7546f87b1d23669a823ac72a3d7e5fb6",
+        "source": "/Users/gordonlee/Documents/ChatGPT/ELOPS/reports/frontieror/first-pass/candidates/barnhart2000/solve.py",
+        "source_sha256": "e7a9bf15744a209452692abf656a206d4914a875343b57d4a8cee0d9166c89c2"
+      },
+      "data_kind": "synthetic",
+      "errors": [],
+      "instance_sha256": "704fd7f4fe408735828102bf5f603c16d828546c2b0f00639cdb74b2f64a1b34",
+      "objective_value": 0,
+      "problem": "barnhart2000",
+      "problem_name": "Origin-Destination Integer Multicommodity Flow",
+      "sense": "min",
+      "solution_sha256": "e45ef3c02cc3691d5098903e98536bc70600d5660ed684297754311b7cbfd5d7",
+      "status": "feasible",
+      "stderr_tail": "",
+      "wall_seconds": 0.042337
+    },
+    "bodur2017": {
+      "candidate": {
+        "generator": "frontieror-generator@0.1.0",
+        "label": "deterministic template baseline; no manual post-generation edits",
+        "library_sha256": "96a6ffe9aff08552c4ccd8fc922574de7546f87b1d23669a823ac72a3d7e5fb6",
+        "source": "/Users/gordonlee/Documents/ChatGPT/ELOPS/reports/frontieror/first-pass/candidates/bodur2017/solve.py",
+        "source_sha256": "e7a9bf15744a209452692abf656a206d4914a875343b57d4a8cee0d9166c89c2"
+      },
+      "data_kind": "synthetic",
+      "errors": [],
+      "instance_sha256": "2c992ce0291ffa08d89e7896b9f623e9710541de22b17bee3f7c894eae2c3522",
+      "objective_value": 38.89949493661167,
+      "problem": "bodur2017",
+      "problem_name": "Stochastic Capacitated Facility Location",
+      "sense": "min",
+      "solution_sha256": "f6c6208db58678c630175e00f29787b69d5ab63c2b4b30c7ffe5d2949b16df2b",
+      "status": "feasible",
+      "stderr_tail": "",
+      "wall_seconds": 0.040583
+    },
+    "cordeau2006": {
+      "candidate": {
+        "generator": "frontieror-generator@0.1.0",
+        "label": "deterministic template baseline; no manual post-generation edits",
+        "library_sha256": "96a6ffe9aff08552c4ccd8fc922574de7546f87b1d23669a823ac72a3d7e5fb6",
+        "source": "/Users/gordonlee/Documents/ChatGPT/ELOPS/reports/frontieror/first-pass/candidates/cordeau2006/solve.py",
+        "source_sha256": "e7a9bf15744a209452692abf656a206d4914a875343b57d4a8cee0d9166c89c2"
+      },
+      "data_kind": "synthetic",
+      "errors": [],
+      "instance_sha256": "1e2e7b486cbdff6439da36714a00b0b9f87511067e84930e6ad80f6eb6177941",
+      "objective_value": 4.0,
+      "problem": "cordeau2006",
+      "problem_name": "Dial-a-Ride Problem",
+      "sense": "min",
+      "solution_sha256": "d40efa2117df96ad260732b38fdb02291bb910374de02d94e14c39c3947fde26",
+      "status": "feasible",
+      "stderr_tail": "",
+      "wall_seconds": 0.040438
+    },
+    "fischetti1998": {
+      "candidate": {
+        "generator": "frontieror-generator@0.1.0",
+        "label": "deterministic template baseline; no manual post-generation edits",
+        "library_sha256": "96a6ffe9aff08552c4ccd8fc922574de7546f87b1d23669a823ac72a3d7e5fb6",
+        "source": "/Users/gordonlee/Documents/ChatGPT/ELOPS/reports/frontieror/first-pass/candidates/fischetti1998/solve.py",
+        "source_sha256": "e7a9bf15744a209452692abf656a206d4914a875343b57d4a8cee0d9166c89c2"
+      },
+      "data_kind": "synthetic",
+      "errors": [],
+      "instance_sha256": "39dc71fccabbe221b2bd6483890c9e857f909e4000d087d124524ce3aa96e627",
+      "objective_value": 16.0,
+      "problem": "fischetti1998",
+      "problem_name": "Orienteering Problem",
+      "sense": "max",
+      "solution_sha256": "b3064b887d6b51103ca66211acf8ef6dd9d4fa408368976f5fdd8b2459c20603",
+      "status": "feasible",
+      "stderr_tail": "",
+      "wall_seconds": 0.041813
+    },
+    "hoffman1993": {
+      "candidate": {
+        "generator": "frontieror-generator@0.1.0",
+        "label": "deterministic template baseline; no manual post-generation edits",
+        "library_sha256": "96a6ffe9aff08552c4ccd8fc922574de7546f87b1d23669a823ac72a3d7e5fb6",
+        "source": "/Users/gordonlee/Documents/ChatGPT/ELOPS/reports/frontieror/first-pass/candidates/hoffman1993/solve.py",
+        "source_sha256": "e7a9bf15744a209452692abf656a206d4914a875343b57d4a8cee0d9166c89c2"
+      },
+      "data_kind": "synthetic",
+      "errors": [],
+      "instance_sha256": "f9cc7db3255839d74838ae82965d87be70a433fe079e2564ac12247ac0b7f492",
+      "objective_value": 9,
+      "problem": "hoffman1993",
+      "problem_name": "Set Partitioning for Airline Crew Scheduling",
+      "sense": "min",
+      "solution_sha256": "f1cf6ff8ae05f277a6248e3da44c857380993b5bbc622c8e46d608404ea94a82",
+      "status": "feasible",
+      "stderr_tail": "",
+      "wall_seconds": 0.040061
+    },
+    "nagy2015": {
+      "candidate": {
+        "generator": "frontieror-generator@0.1.0",
+        "label": "deterministic template baseline; no manual post-generation edits",
+        "library_sha256": "96a6ffe9aff08552c4ccd8fc922574de7546f87b1d23669a823ac72a3d7e5fb6",
+        "source": "/Users/gordonlee/Documents/ChatGPT/ELOPS/reports/frontieror/first-pass/candidates/nagy2015/solve.py",
+        "source_sha256": "e7a9bf15744a209452692abf656a206d4914a875343b57d4a8cee0d9166c89c2"
+      },
+      "data_kind": "synthetic",
+      "errors": [],
+      "instance_sha256": "33b49ac644528ca3d284e493ff3c52eb1ab5a33a6047f727bafc6cdd95a5ef18",
+      "objective_value": 46.0,
+      "problem": "nagy2015",
+      "problem_name": "Vehicle Routing with Divisible Deliveries and Pickups",
+      "sense": "min",
+      "solution_sha256": "00b157518a5f618f466c383d26ef07b2954b13a681cb07f0efe74e902a9500e3",
+      "status": "feasible",
+      "stderr_tail": "",
+      "wall_seconds": 0.039989
+    }
+  },
+  "summary": {
+    "feasible": 6,
+    "total": 6,
+    "wall_seconds": 0.245221
+  },
+  "workflow": {
+    "application": "reflex.frontieror",
+    "application_version": "0.1.0",
+    "created_at": "2026-12-03T09:47:41.770281+00:00",
+    "data_status": "synthetic schema-compatible instances; challenge downloads and checkers require sign-in; no account created",
+    "evaluator_version": "local-evaluator@0.1.0",
+    "generator_version": "frontieror-generator@0.1.0",
+    "limits": {
+      "cpu_seconds_per_instance": 60,
+      "memory_bytes_requested": 4294967296,
+      "memory_limit_enforced": false,
+      "memory_limit_note": "The current managed macOS host rejects RLIMIT_AS changes; no hard 4 GiB address-space cap was applied.",
+      "network": "not provided to generated candidate; imports statically allowlisted",
+      "tools": "none",
+      "wall_seconds_per_instance": 63
+    },
+    "policy": {
+      "id": "frontieror.research-review",
+      "rules": [
+        "record feasible outputs",
+        "investigate invalid or timed out candidates",
+        "defer unsupported claims beyond synthetic schema checks"
+      ],
+      "version": "0.1.0"
+    },
+    "run_id": "frontieror-20261203T094741770109Z-23",
+    "seed": 23,
+    "workflow_version": "1.0.0"
+  }
+}

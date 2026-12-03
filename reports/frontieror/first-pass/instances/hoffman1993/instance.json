@@ -1,0 +1,1 @@
+{"base_constraints": {"D_matrix": {"rows": []}, "lower_bounds_d1": [], "num_bases": 0, "num_constraints": 0, "upper_bounds_d2": []}, "constraint_matrix_A": {"columns": [[0, 1], [2], [0], [1, 2]]}, "cost_vector": [4, 5, 4, 7], "dimensions": {"num_cols": 4, "num_rows": 3}, "has_base_constraints": false}
