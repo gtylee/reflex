@@ -2,28 +2,29 @@
 
 This synthetic demo uses the official NVIDIA Auto Ontology **v1.3.0** SQLite
 connector and catalog extractor to read tables, columns, primary keys, and
-foreign keys from a generated two-table payment database. REFLEX validates the
-semantic field names and payment-to-account relationship against that extracted
-catalog, issues a deterministic local query through NVIDIA's connector, then
-fits and replays a small review lens. REFLEX stores the schema and ontology
-digests in a typed Reaction version, and saves the evidence ledger locally.
+foreign keys from a generated two-table payment database. Codex Luna receives
+only the extracted metadata and the stated human-review goal, and authors one
+strictly typed candidate ontology. REFLEX checks every mapped field and join
+against source evidence before generating deterministic SQL, fitting a review
+lens, and replaying it. REFLEX stores the schema and ontology digests in the
+typed Reaction version and keeps the evidence ledger locally.
 
 The package is not added to REFLEX's core dependencies. Its isolated checkout
 has a large service dependency set, and its full web application normally uses
-PostgreSQL/pgvector plus configurable model endpoints. This path needs only the
-real library's SQLite metadata extractor; it does not start or claim to run the
-full Auto Ontology service or its semantic-compilation pipeline.
+PostgreSQL/pgvector plus configurable model endpoints. This path runs the real
+SQLite metadata extractor; it does not start or claim to run NVIDIA's full
+semantic compiler. Ontology generation is the separate Luna authoring step.
 
 ## Ontology provenance and model boundary
 
-The existing Codex Luna provider is a local CLI subprocess, while Auto Ontology
-uses OpenAI-compatible HTTP endpoints. The Luna provider therefore cannot be
-used by Auto Ontology directly. The example does **not** substitute a generated
-or fake ontology: [manual-ontology.json](manual-ontology.json) is labeled as a
-manual fallback. Its business terms and relationship are checked against the
-real schema that NVIDIA's extractor reads. The lens threshold is fitted from
-the chronological synthetic training rows. No private data, model call, or
-external action is involved.
+The example uses REFLEX's shared read-only Codex CLI Luna provider, not NVIDIA's
+model endpoint. One bounded Luna call (maximum 180 seconds) receives the small
+synthetic schema metadata and review goal. The prompt does not include the
+manual reference ontology. The output must cite a source table/column for every
+entity/field and the exact foreign key for every relationship. Unsupported
+joins, ungrounded mappings, invalid JSON, or unresolved ambiguity prevent
+staging and approval. A manual reference is loaded only after authoring, for
+comparison. It is not used to repair or post-edit Luna's answer.
 
 ## Install the optional, pinned checkout
 
@@ -54,27 +55,40 @@ $AO_PY -m reflex.cli auto-ontology-demo approve --workspace "$WORKSPACE"
 $AO_PY -m reflex.cli auto-ontology-demo score --workspace "$WORKSPACE"
 ```
 
-`prepare` extracts the metadata, validates mappings, fits on the first 24
-chronological rows, replays those training rows, and writes a staged candidate.
-Inspect `prepare-report.json`, including the mapped SQL, training replay,
-provenance, and limitations. `approve` is a separate, explicit step. Only then
-does `score` run the eight later events through REFLEX's registered function
-and `ReactionRuntime`. It writes decisions and evidence to
+`prepare` extracts metadata, calls Luna once, validates the candidate, fits on
+the first 24 chronological rows, replays those training rows, and writes a
+staged candidate. Inspect `prepare-report.json`, especially mapping evidence,
+generated SQL, comparison results, provider usage, training replay, and
+limitations. `approve` is a separate, explicit step. Only then does `score` run
+the eight later events through REFLEX's registered function and
+`ReactionRuntime`. Runtime scoring makes no model calls. It writes decisions and evidence to
 `$WORKSPACE/evidence.duckdb` and a summary to `score-report.json`.
 
-The selected Reaction version contains the full ontology SHA-256 and fitted
-policy digest. If the saved manual ontology changes after approval, scoring
+The selected Reaction version contains the full Luna ontology SHA-256 and
+fitted policy digest. If the saved ontology changes after approval, scoring
 stops with a stale-binding error; stage, replay, and approve a new version.
-The test also checks this rejection.
+The test also checks this rejection. Provider metadata records model, CLI
+version, latency, call count, and token usage if the CLI reports it. Token
+usage is not a monetary cost estimate.
 
 ## Observed synthetic run
 
-The pinned library returned 2 tables, 7 columns, and 1 source foreign key. The
-manual ontology successfully mapped `Payment.amount` to `payments.amount` and
-verified `payments.account_id → accounts.account_id` against the extracted
-foreign key. The training-derived threshold was then applied to the later
-holdout: 3 of 8 synthetic payments were routed for human review. Those are
-demonstration outputs, not measured anomaly accuracy.
+The pinned library returns 2 tables, 7 columns, and 1 source foreign key. The
+real-Luna smoke on 2026-12-03 was **not successful**: Luna/CLI returned
+responses that the typed authoring gate rejected, and no candidate was staged
+or approved. Failure reports are written as `authoring-rejection.json` and
+include provider/model, exit status, latency, and token usage when the CLI
+reports it. Do not treat the test-double replay below as evidence of Luna
+mapping quality.
+
+The end-to-end test uses the deterministic provider double to exercise the
+full approval and holdout path against the real pinned metadata extractor. It
+compares that typed mapping with the independent manual reference on field
+mapping, relationship semantics, exact SQL, query rows, and holdout Reaction
+decisions. A separate independent customer/order schema test checks correct
+one-to-many direction and rejects an unsupported join. These are integration
+checks, not model quality results or measured anomaly accuracy. A changed or
+ambiguous source requires clarification; the demo does not guess.
 
 ## Tests
 

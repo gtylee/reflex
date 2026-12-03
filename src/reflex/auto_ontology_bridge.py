@@ -21,9 +21,10 @@ from pathlib import Path
 import subprocess
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from reflex.contracts.reactions import FunctionRef, ReactionDefinition, ReactionNode
+from reflex.chat_providers import CodexCliChat
 from reflex.core.models.events import NativeEvent, ObservationEvent, stable_id
 from reflex.core.storage import EventStore, StateStore
 from reflex.registry import FunctionRegistry
@@ -68,7 +69,50 @@ class ManualOntology(BaseModel):
 
 
 class OntologyBindingError(ValueError):
-    """Raised when a manual ontology or approved Reaction no longer matches."""
+    """Raised when ontology evidence or an approved Reaction no longer matches."""
+
+
+class FieldEvidence(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    table: str
+    column: str
+    evidence: str = Field(min_length=1, max_length=300)
+
+
+class AuthoredConcept(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    concept_id: str
+    label: str = Field(min_length=1, max_length=80)
+    table: str
+    table_evidence: str = Field(min_length=1, max_length=300)
+    fields: dict[str, str]
+    field_evidence: dict[str, FieldEvidence]
+
+
+class AuthoredRelationship(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    id: str
+    from_concept: str
+    from_field: str
+    to_concept: str
+    to_field: str
+    meaning: str = Field(min_length=1, max_length=300)
+    cardinality: str
+    evidence: str = Field(min_length=1, max_length=300)
+
+
+class LunaOntology(BaseModel):
+    """Strict provider output. Source evidence is required for all mappings."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    ontology_id: str
+    version: str
+    origin: str
+    description: str
+    concepts: tuple[AuthoredConcept, ...]
+    relationships: tuple[AuthoredRelationship, ...]
+    review_goal: str
+    ambiguities: tuple[str, ...]
 
 
 def _canonical_hash(value: Any) -> str:
@@ -76,11 +120,11 @@ def _canonical_hash(value: Any) -> str:
     return sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def ontology_digest(ontology: ManualOntology) -> str:
+def ontology_digest(ontology: ManualOntology | LunaOntology) -> str:
     return _canonical_hash(ontology.model_dump(mode="json"))
 
 
-def assert_ontology_binding(manifest: dict[str, Any], current: ManualOntology) -> None:
+def assert_ontology_binding(manifest: dict[str, Any], current: ManualOntology | LunaOntology) -> None:
     """Require a new replay and approval whenever the mapped ontology changes."""
     observed = ontology_digest(current)
     expected = manifest.get("ontology_sha256")
@@ -160,12 +204,136 @@ def make_synthetic_source(path: str | Path) -> Path:
     return target
 
 
-def _read_ontology(path: Path = MANUAL_ONTOLOGY) -> ManualOntology:
-    ontology = ManualOntology.model_validate_json(path.read_text())
-    if "manually supplied" not in ontology.origin.casefold():
-        raise ValueError("the sample ontology must remain explicitly labeled as manually supplied")
-    return ontology
+def _as_manual_model(ontology: LunaOntology) -> ManualOntology:
+    """Convert the closed Luna schema to the small runtime mapping contract."""
+    return ManualOntology.model_validate({
+        "ontology_id": ontology.ontology_id, "version": ontology.version,
+        "origin": ontology.origin, "description": ontology.description,
+        "concepts": {item.concept_id: {"label": item.label, "table": item.table, "fields": item.fields}
+                     for item in ontology.concepts},
+        "relationships": [{key: value for key, value in relation.model_dump().items()
+                           if key in {"id", "from_concept", "from_field", "to_concept", "to_field", "meaning"}}
+                          for relation in ontology.relationships],
+        "review_goal": ontology.review_goal,
+    })
 
+
+def _read_manual_reference() -> ManualOntology:
+    reference = ManualOntology.model_validate_json(MANUAL_ONTOLOGY.read_text())
+    if "manually supplied" not in reference.origin.casefold():
+        raise ValueError("the comparison reference must remain labeled as manually supplied")
+    return reference
+
+
+def _source_metadata(catalog: dict[str, Any]) -> dict[str, Any]:
+    def records(frame):
+        return json.loads(frame.to_json(orient="records", date_format="iso"))
+    return {"database_name": catalog["database_name"],
+            "tables": records(catalog["tables"]),
+            "columns": records(catalog["columns"]),
+            "primary_keys": records(catalog["pks"]),
+            "foreign_keys": records(catalog["fks"])}
+
+
+def _author_ontology_with_luna(catalog: dict[str, Any], goal: str) -> tuple[LunaOntology, CodexCliChat]:
+    """Ask Luna once; metadata is the only schema evidence in its prompt."""
+    chat = CodexCliChat(max_calls=1, timeout=180)
+    metadata_json = json.dumps(_source_metadata(catalog), sort_keys=True, separators=(",", ":"))
+    prompt = f"""Author a semantic ontology for this business goal using only the extracted source metadata below.
+Return ONLY one JSON object with keys ontology_id, version, origin, description, concepts, relationships, review_goal, ambiguities. `concepts` is an array of objects with concept_id, label, table, table_evidence, fields (object), field_evidence (object). `relationships` and `ambiguities` are arrays. Set origin to "Codex Luna-authored from extracted metadata".
+Every field must have matching field_evidence providing table, column, and evidence.
+Each relationship must have id, from_concept, from_field, to_concept, to_field, meaning, cardinality, evidence. Cite the exact source table/column or foreign-key metadata in every evidence string.
+Use concept ids "payment" and "account" when supported. Map business field keys id, amount, status, account_key, event_time for payment and id, risk_tier for account, only when source columns support them.
+Do not infer a join unless an exact source foreign key supports it. If the metadata does not determine an entity, field, relationship, or cardinality, leave it out and explain the uncertainty in ambiguities. Do not write SQL or propose actions.
+Business goal: {goal}
+Extracted source metadata (JSON): {metadata_json}"""
+    try:
+        reply = chat.reply([{"role": "user", "content": prompt}])
+    except Exception as error:
+        setattr(error, "provider_metadata", chat.provider_metadata())
+        raise
+    try:
+        start, end = reply.index("{"), reply.rindex("}") + 1
+        candidate = json.loads(reply[start:end])
+        concepts = candidate.get("concepts")
+        if not isinstance(concepts, list):
+            raise ValueError("concepts must be an array")
+        ids = [item.get("concept_id") for item in concepts if isinstance(item, dict)]
+        if len(ids) != len(concepts) or any(not value for value in ids) or len(set(ids)) != len(ids):
+            raise ValueError("concept array has missing or duplicate concept_id values")
+        authored = LunaOntology.model_validate(candidate)
+    except ValidationError as error:
+        issues = ", ".join(".".join(map(str, item["loc"])) + ":" + item["type"]
+                           for item in error.errors(include_input=False))
+        rejected = OntologyBindingError("Luna response failed the typed ontology schema at " + issues)
+        setattr(rejected, "provider_metadata", chat.provider_metadata())
+        raise rejected from error
+    except (ValueError, json.JSONDecodeError) as error:
+        rejected = OntologyBindingError("Luna response did not contain a JSON ontology object")
+        setattr(rejected, "provider_metadata", chat.provider_metadata())
+        raise rejected from error
+    if authored.origin != "Codex Luna-authored from extracted metadata":
+        rejected = OntologyBindingError("ontology provenance field does not identify Luna authorship")
+        setattr(rejected, "provider_metadata", chat.provider_metadata())
+        raise rejected
+    if authored.ambiguities:
+        rejected = OntologyBindingError("Luna found unresolved ontology ambiguity; clarify before staging: " + "; ".join(authored.ambiguities))
+        setattr(rejected, "provider_metadata", chat.provider_metadata())
+        raise rejected
+    try:
+        _validate_authored_evidence(authored, catalog)
+    except OntologyBindingError as error:
+        setattr(error, "provider_metadata", chat.provider_metadata())
+        raise
+    return authored, chat
+
+
+def _validate_authored_evidence(ontology: LunaOntology, catalog: dict[str, Any]) -> None:
+    tables = {(str(row["table_schema"]), str(row["table_name"])) for row in catalog["tables"].to_dict(orient="records")}
+    columns = {(str(row["table_name"]), str(row["column_name"])) for row in catalog["columns"].to_dict(orient="records")}
+    foreign_keys = {(str(row["table_name"]), str(row["column_name"]),
+                     str(row["referenced_table"]), str(row["referenced_column"]))
+                    for row in catalog["fks"].to_dict(orient="records")}
+    primary_keys = {(str(row["table_name"]), str(row["column_name"]))
+                    for row in catalog["pks"].to_dict(orient="records")}
+    concept_by_id = {concept.concept_id: concept for concept in ontology.concepts}
+    if not ontology.concepts:
+        raise OntologyBindingError("Luna returned no source-backed concepts")
+    for concept in ontology.concepts:
+        concept_id = concept.concept_id
+        if ("main", concept.table) not in tables or concept.table not in concept.table_evidence:
+            raise OntologyBindingError(f"concept {concept_id} lacks verifiable table evidence")
+        if set(concept.fields) != set(concept.field_evidence):
+            raise OntologyBindingError(f"concept {concept_id} is missing evidence for one or more fields")
+        for semantic_name, column in concept.fields.items():
+            evidence = concept.field_evidence[semantic_name]
+            if evidence.table != concept.table or evidence.column != column:
+                raise OntologyBindingError(f"field {concept_id}.{semantic_name} evidence does not match its mapping")
+            if (concept.table, column) not in columns or column not in evidence.evidence:
+                raise OntologyBindingError(f"field {concept_id}.{semantic_name} has no matching source column evidence")
+    for relation in ontology.relationships:
+        try:
+            left, right = concept_by_id[relation.from_concept], concept_by_id[relation.to_concept]
+            from_col = left.fields[relation.from_field]
+            to_col = right.fields[relation.to_field]
+        except KeyError as error:
+            raise OntologyBindingError(f"relationship references an unknown concept or field: {error}") from error
+        direct = (left.table, from_col, right.table, to_col)
+        reverse = (right.table, to_col, left.table, from_col)
+        if direct not in foreign_keys and reverse not in foreign_keys:
+            raise OntologyBindingError(f"relationship {relation.id} is not supported by an extracted foreign key")
+        if direct in foreign_keys:
+            expected = "one-to-one" if (left.table, from_col) in primary_keys else "many-to-one"
+        else:
+            expected = "one-to-one" if (right.table, to_col) in primary_keys else "one-to-many"
+        if relation.cardinality != expected:
+            raise OntologyBindingError(
+                f"relationship {relation.id} cardinality {relation.cardinality!r} conflicts with source keys; "
+                f"expected {expected!r}"
+            )
+        evidence = relation.evidence
+        if not all(part in evidence for part in (left.table, from_col, right.table, to_col)):
+            raise OntologyBindingError(f"relationship {relation.id} does not cite the exact foreign-key columns")
 
 def _safe_identifier(value: str) -> str:
     if not _IDENTIFIER.fullmatch(value):
@@ -198,7 +366,9 @@ def _validate_ontology_against_catalog(ontology: ManualOntology, catalog: dict[s
         declared = {(str(row["table_name"]), str(row["column_name"]),
                      str(row["referenced_table"]), str(row["referenced_column"]))
                     for row in foreign_keys.to_dict("records")}
-        if (left.table, from_column, right.table, to_column) not in declared:
+        direct = (left.table, from_column, right.table, to_column)
+        reverse = (right.table, to_column, left.table, from_column)
+        if direct not in declared and reverse not in declared:
             missing.append(
                 f"relationship {relation.id}: {left.table}.{from_column} -> {right.table}.{to_column} "
                 "is not declared by the source foreign key"
@@ -216,11 +386,26 @@ def _schema_digest(catalog: dict[str, Any]) -> str:
 
 
 def _mapped_query(ontology: ManualOntology) -> str:
-    payment = ontology.concepts["payment"]
-    account = ontology.concepts["account"]
-    relationship = ontology.relationships[0]
-    join_left = payment.fields[relationship.from_field]
-    join_right = account.fields[relationship.to_field]
+    try:
+        payment = ontology.concepts["payment"]
+        account = ontology.concepts["account"]
+        relationships = [item for item in ontology.relationships
+                         if {item.from_concept, item.to_concept} == {"payment", "account"}]
+        if len(relationships) != 1:
+            raise OntologyBindingError("goal requires exactly one evidence-backed payment/account relationship")
+        relationship = relationships[0]
+        if relationship.from_concept == "payment":
+            join_left = payment.fields[relationship.from_field]
+            join_right = account.fields[relationship.to_field]
+        else:
+            join_left = payment.fields[relationship.to_field]
+            join_right = account.fields[relationship.from_field]
+        required = ((payment, "id"), (payment, "amount"), (payment, "status"),
+                    (payment, "event_time"), (account, "risk_tier"))
+        if any(name not in concept.fields for concept, name in required):
+            raise OntologyBindingError("Luna mapping is missing a business field required by the review goal")
+    except KeyError as error:
+        raise OntologyBindingError(f"ontology is missing a required concept or join field: {error}") from error
     select_fields = (
         ("payment_id", payment.table, payment.fields["id"]),
         ("payment_amount", payment.table, payment.fields["amount"]),
@@ -327,20 +512,28 @@ def _load_catalog(source: Path, extractor, sqlite_connector):
         connector.close()
 
 
-def _extract(output: Path, ontology: ManualOntology, extractor, sqlite_connector):
+def _extract(output: Path, ontology: ManualOntology | LunaOntology | None, extractor, sqlite_connector):
     source = output / "synthetic-payments.sqlite"
     if not source.is_file():
         make_synthetic_source(source)
     catalog = _load_catalog(source, extractor, sqlite_connector)
-    _validate_ontology_against_catalog(ontology, catalog)
+    if ontology is None:
+        query = None
+        joined = None
+    else:
+        runtime_ontology = ontology
+        if isinstance(ontology, LunaOntology):
+            _validate_authored_evidence(ontology, catalog)
+            runtime_ontology = _as_manual_model(ontology)
+        _validate_ontology_against_catalog(runtime_ontology, catalog)
+        query = _mapped_query(runtime_ontology)
+        connector = sqlite_connector("sqlite:///" + str(source.resolve()))
+        try:
+            joined = connector.execute(query)
+        finally:
+            connector.close()
     schema_hash = _schema_digest(catalog)
     source_hash = sha256(source.read_bytes()).hexdigest()
-    query = _mapped_query(ontology)
-    connector = sqlite_connector("sqlite:///" + str(source.resolve()))
-    try:
-        joined = connector.execute(query)
-    finally:
-        connector.close()
     return source, catalog, joined, source_hash, schema_hash
 
 
@@ -351,7 +544,7 @@ def _new_runtime(output: Path, registry: FunctionRegistry):
 
 
 def prepare(workspace: str | Path) -> dict[str, Any]:
-    """Run NVIDIA metadata extraction and stage a manually authored ontology."""
+    """Extract source metadata, ask Luna for an ontology, then stage it for review."""
     version, commit, extractor, sqlite_connector = _official_extractor()
     output = Path(workspace).resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -360,22 +553,67 @@ def prepare(workspace: str | Path) -> dict[str, Any]:
         prior = json.loads(candidate_path.read_text())
         if prior.get("status") == "approved":
             raise ValueError("this workspace already contains an approved candidate; use a fresh directory to restage")
-    ontology = _read_ontology()
-    ontology_copy = output / "manual-ontology.json"
-    ontology_copy.write_text(ontology.model_dump_json(indent=2) + "\n")
-    source, catalog, joined, source_hash, schema_hash = _extract(output, ontology, extractor, sqlite_connector)
-    ontology_hash = ontology_digest(ontology)
+    source, catalog, _empty, source_hash, schema_hash = _extract(output, None, extractor, sqlite_connector)
+    goal = "Find unusually large payments that deserve a human exception review."
+    try:
+        authored, chat = _author_ontology_with_luna(catalog, goal)
+    except Exception as error:
+        _write_json(output / "authoring-rejection.json", {
+            "status": "rejected", "reason": str(error),
+            "provider_metadata": getattr(error, "provider_metadata", None),
+            "candidate_staged": False, "approval_allowed": False,
+        })
+        raise
+    ontology = _as_manual_model(authored)
+    _validate_ontology_against_catalog(ontology, catalog)
+    ontology_copy = output / "luna-ontology.json"
+    ontology_copy.write_text(authored.model_dump_json(indent=2) + "\n")
+    manual_reference = _read_manual_reference()
+    connector = sqlite_connector("sqlite:///" + str(source.resolve()))
+    try:
+        joined = connector.execute(_mapped_query(ontology))
+        manual_joined = connector.execute(_mapped_query(manual_reference))
+    finally:
+        connector.close()
+    manual_rows = manual_joined.to_dict(orient="records")
+    luna_rows = joined.to_dict(orient="records")
+    luna_fields = {item.concept_id: item.fields for item in authored.concepts}
+    mapping_match = (luna_fields ==
+                     {key: item.fields for key, item in manual_reference.concepts.items()})
+    relationship_projection = [{"from_concept": x.from_concept, "from_field": x.from_field,
+                                "to_concept": x.to_concept, "to_field": x.to_field}
+                               for x in authored.relationships]
+    reference_projection = [{"from_concept": x.from_concept, "from_field": x.from_field,
+                             "to_concept": x.to_concept, "to_field": x.to_field}
+                            for x in manual_reference.relationships]
+    join_match = relationship_projection == reference_projection
+    sql_match = _mapped_query(ontology) == _mapped_query(manual_reference)
+    row_match = luna_rows == manual_rows
+    ontology_hash = _canonical_hash(authored.model_dump(mode="json"))
     events = _events_from_query(joined, source_hash, schema_hash, ontology_hash)
     if len(events) != 32:
         raise RuntimeError(f"expected 32 synthetic source events, received {len(events)}")
     training, holdout = events[:24], events[24:]
     policy = _fit_policy(training)
+    manual_events = _events_from_query(manual_joined, source_hash, schema_hash, ontology_digest(manual_reference))
+    manual_policy = _fit_policy(manual_events[:24])
+    def decisions(items: list[NativeEvent], digest: str, fitted_policy: dict[str, Any]) -> dict[str, bool]:
+        definition, registered = _reaction(digest, fitted_policy)
+        bound_functions = registered.bind(definition)
+        detector = bound_functions[definition.nodes[0].function.ref].function
+        return {event.attributes["payment_id"]: bool(detector(event, {})[0].payload["review"]) for event in items}
+    luna_decisions = decisions(holdout, ontology_hash, policy)
+    reference_decisions = decisions(manual_events[24:], ontology_digest(manual_reference), manual_policy)
+    decision_diffs = [{"payment_id": payment_id, "luna_review": value,
+                       "reference_review": reference_decisions.get(payment_id)}
+                      for payment_id, value in luna_decisions.items()
+                      if reference_decisions.get(payment_id) != value]
     reaction, registry = _reaction(ontology_hash, policy)
     bound = registry.bind(reaction)
     function = bound[reaction.nodes[0].function.ref].function
     preview_findings = [finding for event in training for finding in function(event, {})]
     preview_flags = [finding for finding in preview_findings if finding.payload["review"]]
-    change = ontology.model_copy(update={"version": ontology.version + ".changed"})
+    change = authored.model_copy(update={"version": authored.version + ".changed"})
     stale_rejected = False
     stale_detail = ""
     try:
@@ -391,8 +629,10 @@ def prepare(workspace: str | Path) -> dict[str, Any]:
                           "commit": commit, "metadata_extractor": "auto_ontology.catalog.extract.extract_tabular_db_data",
                           "catalog_tables": len(catalog["tables"]), "catalog_columns": len(catalog["columns"]),
                           "source_foreign_keys": len(catalog["fks"]),
-                          "semantic_compilation": "not run; this demonstration uses a manually supplied ontology"},
+                          "semantic_compilation": "not run; Luna authors from extracted metadata and REFLEX validates the result"},
         "ontology_origin": ontology.origin,
+        "ontology_authoring": "Codex Luna CLI; one bounded call; no manual ontology included in prompt",
+        "provider_metadata": chat.provider_metadata(),
         "ontology_sha256": ontology_hash,
         "source_sha256": source_hash,
         "schema_sha256": schema_hash,
@@ -402,6 +642,16 @@ def prepare(workspace: str | Path) -> dict[str, Any]:
         "mapped_fields": {concept_id: {semantic: column for semantic, column in concept.fields.items()}
                           for concept_id, concept in ontology.concepts.items()},
         "mapped_relationships": [relationship.model_dump(mode="json") for relationship in ontology.relationships],
+        "manual_reference_comparison": {"field_mapping_exact_match": mapping_match,
+                                         "join_semantics_exact_match": join_match,
+                                         "generated_sql_exact_match": sql_match,
+                                         "query_rows_exact_match": row_match,
+                                         "holdout_reaction_decisions_exact_match": not decision_diffs,
+                                         "decision_differences": decision_diffs,
+                                         "luna_holdout_review_flags": sum(luna_decisions.values()),
+                                         "reference_holdout_review_flags": sum(reference_decisions.values()),
+                                         "luna_row_count": len(luna_rows),
+                                         "reference_row_count": len(manual_rows)},
         "split": {"training": len(training), "holdout": len(holdout), "order": "created_at ascending"},
         "policy": policy,
         "reaction": reaction.model_dump(mode="json"),
@@ -416,7 +666,8 @@ def prepare(workspace: str | Path) -> dict[str, Any]:
                     "labels_used": False},
         "stale_ontology_change_check": {"changed_ontology_rejected": stale_rejected,
                                         "reason": stale_detail},
-        "safety": {"review_only": True, "llm_calls": 0, "external_actions": False},
+        "safety": {"review_only": True, "llm_calls": 1, "external_actions": False,
+                   "runtime_llm_calls": 0},
     }
     _write_json(candidate_path, candidate)
     runtime, store, state = _new_runtime(output, registry)
@@ -434,7 +685,9 @@ def prepare(workspace: str | Path) -> dict[str, Any]:
             "training_rows": len(training), "holdout_rows": len(holdout),
             "training_review_flags": len(preview_flags), "ontology_sha256": ontology_hash,
             "reaction_version": reaction.version,
-            "manual_ontology": ontology.origin,
+            "ontology_origin": ontology.origin,
+            "authoring_provider": chat.provider_metadata(),
+            "manual_reference_comparison": candidate["manual_reference_comparison"],
             "stale_ontology_change_rejected": stale_rejected,
             "next": "inspect prepare-report.json, then run approve and score as separate commands"}
 
@@ -446,14 +699,14 @@ def _load_workspace(workspace: str | Path):
     if not candidate_path.is_file():
         raise FileNotFoundError(f"no staged candidate found at {candidate_path}; run prepare first")
     candidate = json.loads(candidate_path.read_text())
-    ontology = _read_ontology(output / "manual-ontology.json")
+    ontology = LunaOntology.model_validate_json((output / "luna-ontology.json").read_text())
     source, catalog, joined, source_hash, schema_hash = _extract(output, ontology, extractor, sqlite_connector)
     if candidate["source_sha256"] != source_hash or candidate["schema_sha256"] != schema_hash:
         raise OntologyBindingError("source schema or sample changed; prepare and replay a new candidate")
     assert_ontology_binding(candidate, ontology)
     if candidate["auto_ontology"]["version"] != version or candidate["auto_ontology"]["commit"] != commit:
         raise OntologyBindingError("Auto Ontology version differs from the candidate's pinned metadata provenance")
-    events = _events_from_query(joined, source_hash, schema_hash, ontology_digest(ontology))
+    events = _events_from_query(joined, source_hash, schema_hash, candidate["ontology_sha256"])
     reaction = ReactionDefinition.model_validate(candidate["reaction"])
     return output, candidate, ontology, events, reaction
 
@@ -522,7 +775,7 @@ def _write_json(path: Path, value: Any) -> None:
 def main(argv: list[str] | None = None) -> int:
     import argparse
     parser = argparse.ArgumentParser(prog="reflex auto-ontology-demo",
-                                     description="Optional pinned NVIDIA metadata bridge with a manual synthetic ontology")
+                                     description="Optional pinned NVIDIA metadata bridge with Luna-authored synthetic ontology")
     sub = parser.add_subparsers(dest="command", required=True)
     for command in ("prepare", "approve", "score"):
         command_parser = sub.add_parser(command)
