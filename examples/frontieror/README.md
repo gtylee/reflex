@@ -4,6 +4,9 @@ Run the bounded local first pass from the repository root:
 
 ```bash
 uv run python -m reflex.frontieror --out reports/frontieror/first-pass
+
+# one real gpt-6-luna proposal; safe registered templates only
+uv run python -m reflex.frontieror --luna --out reports/frontieror/luna-first-pass
 ```
 
 The run generates one candidate folder per public practice problem, creates a
@@ -37,6 +40,14 @@ facility-subset enumeration with a greedy transport allocation for SCFLP, and
 whole-request packing plus nearest-neighbor ordering for VRPDDP. This is a
 reproducible implementation check, not a claim of performance on the published
 large cases, hidden cases, or a leaderboard.
+
+The `--luna` mode makes one bounded call through REFLEX's shared read-only
+Codex CLI provider, validates the JSON selection against the exact registered
+strategy schema, then executes only the corresponding local template. Invalid
+provider output is recorded as an abstention/error; it is never replaced by a
+pretend LLM choice. The output records the provider, CLI/model metadata,
+prompt/response/candidate hashes, rationale, and held-out outcomes. See
+[`docs/frontieror.md`](../../docs/frontieror.md) for the comparison protocol.
 
 ## Candidate constraints
 

@@ -1,0 +1,1 @@
+{"commodities": [{"commodity_id": 0, "path_arcs": [{"arc_id": 2, "from": 0, "to": 2}], "rejected": false}, {"commodity_id": 1, "path_arcs": [{"arc_id": 2, "from": 0, "to": 2}], "rejected": false}], "objective_value": 0}

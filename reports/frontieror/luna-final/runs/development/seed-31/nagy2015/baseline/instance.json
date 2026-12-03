@@ -1,0 +1,1 @@
+{"customers": [{"delivery_demand": 2, "id": 1, "pickup_demand": 1, "x": 4, "y": 5}, {"delivery_demand": 3, "id": 2, "pickup_demand": 2, "x": 4, "y": 3}, {"delivery_demand": 1, "id": 3, "pickup_demand": 2, "x": 1, "y": 0}], "depot": {"id": 0, "x": 0, "y": 0}, "distance_matrix": [[0, 6, 5, 1], [6, 0, 2, 6], [5, 2, 0, 4], [1, 6, 4, 0]], "num_customers": 3, "vehicle_capacity": 5}

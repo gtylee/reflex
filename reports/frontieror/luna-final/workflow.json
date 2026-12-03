@@ -1,0 +1,46 @@
+{
+  "application": "reflex.frontieror",
+  "application_version": "0.2.0",
+  "created_at": "2026-12-03T12:06:43.537790+00:00",
+  "data_status": "schema-compatible synthetic development and held-out instances; no sign-in, account, or submission",
+  "evaluation": {
+    "candidate_network": "none",
+    "candidate_tools": "none",
+    "cpu_seconds_per_instance": 60,
+    "development_seeds": [
+      23,
+      31,
+      47
+    ],
+    "heldout_seeds": [
+      101,
+      103
+    ],
+    "memory_bytes_requested": 4294967296,
+    "memory_limit_enforced": false,
+    "wall_timeout_seconds": 63
+  },
+  "evaluator_version": "local-evaluator@0.2.0",
+  "generator_version": "frontieror-generator@0.2.0",
+  "provider": {
+    "call_budget": 1,
+    "call_status": "valid_selection",
+    "model": "gpt-6-luna",
+    "name": "codex-cli",
+    "reasoning_effort": "low",
+    "sandbox": "read-only",
+    "working_directory": "temporary isolated directory"
+  },
+  "review_policy": {
+    "id": "frontieror.model-candidate-review",
+    "rules": [
+      "only registered strategies can be selected",
+      "independent feasibility/objective gate",
+      "zero feasibility score on any development case skips that method's held-out cases",
+      "timed-out output is always zero-score even if a file was written"
+    ],
+    "version": "1.1.0"
+  },
+  "run_id": "frontieror-llm-20261203T120643537799Z",
+  "workflow_version": "1.1.0"
+}

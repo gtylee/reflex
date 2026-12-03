@@ -16,6 +16,7 @@ mixed-integer formulations.
 ```bash
 uv run python -m reflex.frontieror --list
 uv run python -m reflex.frontieror --out reports/frontieror/first-pass --seed 23
+uv run python -m reflex.frontieror --luna --out reports/frontieror/luna-first-pass
 ```
 
 The workflow generates six isolated problem folders, writes schema-shaped
@@ -24,8 +25,16 @@ process, checks the returned solution locally, and records the review decision
 and evidence. Candidate artifacts are emitted from deterministic templates;
 the workflow does not edit generated algorithms by hand. All candidate code
 uses Python's standard library, with no network, model call, subprocess, or
-general-purpose tool access inside candidate code. No Ollama service is
-reachable locally, so the reproducible rule-based baseline was used.
+general-purpose tool access inside candidate code.
+
+The `--luna` mode makes one bounded `gpt-6-luna` proposal call through REFLEX's
+shared Codex CLI provider. That provider runs read-only in a temporary isolated
+directory with shell access disabled. The prompt includes a strict JSON
+strategy schema; the application independently validates every problem key,
+enum value, and rationale. The model can choose only registered templates.
+No model-generated code is executed. Provider failures, malformed JSON, and
+schema violations are recorded as distinct abstentions/errors, with no
+deterministic choice substituted for the LLM result.
 
 The run directory contains:
 
@@ -34,10 +43,12 @@ The run directory contains:
 - `candidates/<slug>/`: generated `solve.py` and its generated strategy
   library, with SHA-256 digests in the report.
 - `instances/<slug>/`: the synthetic instance and solution JSON files.
-- `report.json`: per-problem feasibility, objective, elapsed time, hashes, and
-  explicit claim boundary.
-- `evidence.jsonl` and `evidence.duckdb`: REFLEX evaluation events, policy
-  decisions, and evidence-linked hypotheses.
+- `report.json` (baseline run) or `research-report.json` (Luna run): per-case
+  feasibility, objective, elapsed time, comparisons, and explicit claim boundary.
+- `evidence.jsonl` and `evidence.duckdb`: REFLEX evaluation events and review
+  policy decisions; baseline runs also retain evidence-linked hypotheses.
+- `model-proposal.json` (Luna mode): provider and CLI metadata, prompt and
+  response hashes, validated strategy choices, rationales, and candidate hash.
 
 The local review policy records a feasible candidate and routes a failed
 candidate to investigation. Evidence is tied to immutable event IDs and input,
@@ -68,6 +79,22 @@ solution hashes. Total observed candidate runtime was under 0.25 seconds for
 the six cases on the local host. These are implementation and reproducibility
 checks only: they do not establish performance on the challenge's larger
 public instances, its official checkers, private instances, or a leaderboard.
+
+Luna mode uses three synthetic development seeds and two disjoint synthetic
+held-out seeds by default, pairs each candidate with the deterministic
+strategy on the same input, and reports raw objectives plus relative
+improvement by objective direction. If any development feasibility gate fails
+for a method/problem, that method's held-out cases are skipped; a hard timeout
+scores zero even if a solution file was written.
+
+The recorded [Luna run report](../reports/frontieror/luna-final/research-report.json)
+and [proposal audit](../reports/frontieror/luna-final/model-proposal.json) contain
+one successful `gpt-6-luna` call, its CLI/model/token metadata, and prompt,
+response, and candidate hashes. The proposal was schema-valid for all six
+problems. All 18 development and 12 held-out candidate runs passed feasibility
+and objective recomputation. Their objectives matched the paired deterministic
+baseline on every case; this small first pass measured no objective improvement.
+The calls and evaluations remained synthetic research only.
 
 The strategies are intentionally compact baselines: DARP request insertion,
 orienteering prize-per-extra-distance insertion, residual-capacity paths for

@@ -1,0 +1,88 @@
+{
+  "candidate_sha256": "791a54d9aa03cdd866579aae43e2638f698060d4e4412ab5ed1a544d1ff69f2d",
+  "prompt": "Choose one strategy from the exact per-problem allowlist below, or choose the literal value abstain for a problem if uncertain. An abstention means no candidate is created or evaluated for that problem. You are selecting a registered deterministic template; do not write or propose code, add a strategy, claim empirical performance, or invent public benchmark results. Use only the problem definitions and strategy descriptions in this prompt. Return a JSON object matching the schema exactly; each rationale must be at most 35 words.\nPROBLEMS:\n{\"barnhart2000\":\"ODIMCF: choose unsplittable paths or rejection for each commodity while respecting shared arc capacity and minimizing rejection cost.\",\"bodur2017\":\"Stochastic capacitated facility location: choose facilities before demand and minimize fixed plus expected scenario shipping cost.\",\"cordeau2006\":\"DARP: minimize total route distance with paired pickup/drop-off, capacity, time windows, ride-time and duration constraints.\",\"fischetti1998\":\"Orienteering: maximize collected prize on a closed depot tour within a travel-time budget.\",\"hoffman1993\":\"Airline crew set partitioning: cover each flight leg exactly once at minimum rotation cost, with optional base constraints.\",\"nagy2015\":\"VRPDDP: serve indivisible delivery and pickup requests on depot routes under vehicle capacity, minimizing distance.\"}\nALLOWED STRATEGIES:\n{\"barnhart2000\":{\"highest_revenue\":\"Route commodities in descending total revenue, choosing the least-cost feasible path with residual capacity.\",\"revenue_per_demand\":\"Route commodities in descending revenue per demand, choosing the least-cost feasible path with residual capacity.\"},\"bodur2017\":{\"largest_capacity_first\":\"For each facility subset, allocate scenario recourse from largest-capacity facilities first, then by unit cost.\",\"lowest_transport_cost\":\"For each facility subset, allocate scenario recourse in ascending unit transportation cost.\"},\"cordeau2006\":{\"distance_insertion\":\"Order requests by shortest pickup-dropoff distance, then insert the pair at the feasible position with minimum total route distance.\",\"tightest_window_first\":\"Insert requests in ascending drop-off latest-time order, with minimum-distance feasible insertion for each pair.\"},\"fischetti1998\":{\"highest_prize\":\"At each step choose the feasible insertion with greatest raw prize.\",\"lowest_detour\":\"At each step choose the feasible insertion with the smallest added tour time.\",\"prize_per_detour\":\"At each step choose the feasible insertion with greatest prize divided by added tour time.\"},\"hoffman1993\":{\"first_uncovered\":\"Branch on the first uncovered flight leg; order rotations by cost.\",\"most_constrained\":\"Branch on the uncovered flight leg with fewest compatible rotations; order rotations by cost.\"},\"nagy2015\":{\"best_fit_decreasing\":\"Sort whole pickup/delivery requests by decreasing size and place each in the compatible vehicle load with least remaining capacity.\",\"first_fit_decreasing\":\"Sort whole pickup/delivery requests by decreasing size and place each in the first compatible vehicle load.\"}}\nJSON SCHEMA:\n{\"additionalProperties\":false,\"properties\":{\"rationales\":{\"additionalProperties\":false,\"properties\":{\"barnhart2000\":{\"maxLength\":500,\"type\":\"string\"},\"bodur2017\":{\"maxLength\":500,\"type\":\"string\"},\"cordeau2006\":{\"maxLength\":500,\"type\":\"string\"},\"fischetti1998\":{\"maxLength\":500,\"type\":\"string\"},\"hoffman1993\":{\"maxLength\":500,\"type\":\"string\"},\"nagy2015\":{\"maxLength\":500,\"type\":\"string\"}},\"required\":[\"cordeau2006\",\"fischetti1998\",\"barnhart2000\",\"hoffman1993\",\"bodur2017\",\"nagy2015\"],\"type\":\"object\"},\"strategies\":{\"additionalProperties\":false,\"properties\":{\"barnhart2000\":{\"enum\":[\"revenue_per_demand\",\"highest_revenue\",\"abstain\"],\"type\":\"string\"},\"bodur2017\":{\"enum\":[\"lowest_transport_cost\",\"largest_capacity_first\",\"abstain\"],\"type\":\"string\"},\"cordeau2006\":{\"enum\":[\"distance_insertion\",\"tightest_window_first\",\"abstain\"],\"type\":\"string\"},\"fischetti1998\":{\"enum\":[\"prize_per_detour\",\"highest_prize\",\"lowest_detour\",\"abstain\"],\"type\":\"string\"},\"hoffman1993\":{\"enum\":[\"most_constrained\",\"first_uncovered\",\"abstain\"],\"type\":\"string\"},\"nagy2015\":{\"enum\":[\"first_fit_decreasing\",\"best_fit_decreasing\",\"abstain\"],\"type\":\"string\"}},\"required\":[\"cordeau2006\",\"fischetti1998\",\"barnhart2000\",\"hoffman1993\",\"bodur2017\",\"nagy2015\"],\"type\":\"object\"}},\"required\":[\"strategies\",\"rationales\"],\"type\":\"object\"}",
+  "prompt_sha256": "961f9a66db61730c80292163e783a4fa13bc16930ffdc33fb19f9d830c60d617",
+  "provider": {
+    "calls": [
+      {
+        "call": 1,
+        "completion_tokens": 257,
+        "duration_seconds": 25.211,
+        "exit_code": 0,
+        "prompt_tokens": 16347,
+        "response_valid": true,
+        "status": "succeeded",
+        "token_usage": {
+          "completion_tokens": 257,
+          "prompt_tokens": 16347
+        }
+      }
+    ],
+    "calls_succeeded": 1,
+    "calls_used": 1,
+    "cli_installation": "bundled-app",
+    "cli_version": "codex-cli 0.171.0-alpha.13.2",
+    "max_calls": 1,
+    "model": "gpt-6-luna",
+    "provider": "codex-cli",
+    "reasoning_effort": "low",
+    "sandbox": "read-only",
+    "timeout_seconds": 180.0,
+    "total_tokens": {
+      "completion_tokens": 257,
+      "prompt_tokens": 16347
+    },
+    "working_directory": "temporary isolated directory"
+  },
+  "response": "{\"strategies\":{\"barnhart2000\":\"revenue_per_demand\",\"bodur2017\":\"lowest_transport_cost\",\"cordeau2006\":\"tightest_window_first\",\"fischetti1998\":\"prize_per_detour\",\"hoffman1993\":\"most_constrained\",\"nagy2015\":\"best_fit_decreasing\"},\"rationales\":{\"barnhart2000\":\"Revenue per demand prioritizes scarce shared capacity by favoring commodities that yield more revenue per unit of demand.\",\"bodur2017\":\"Allocating scenario recourse by ascending unit transportation cost directly targets lower shipping cost for each facility subset.\",\"cordeau2006\":\"Prioritizing earliest drop-off deadlines addresses tight time-window feasibility, while minimum-distance feasible insertion limits route distance.\",\"fischetti1998\":\"Prize per added travel time balances collected reward against the tour budget at each insertion.\",\"hoffman1993\":\"Branching on the uncovered leg with fewest compatible rotations targets the most constrained coverage choice; cost ordering favors cheaper rotations.\",\"nagy2015\":\"Best-fit decreasing places larger indivisible requests first and selects the compatible load with least remaining capacity, aiming to use capacity efficiently.\"}}",
+  "response_sha256": "d77764d77cc5109a6fdad7d2c7cba6191ad40cc91bf8672a47534f347fd23e38",
+  "selection": {
+    "rationales": {
+      "barnhart2000": "Revenue per demand prioritizes scarce shared capacity by favoring commodities that yield more revenue per unit of demand.",
+      "bodur2017": "Allocating scenario recourse by ascending unit transportation cost directly targets lower shipping cost for each facility subset.",
+      "cordeau2006": "Prioritizing earliest drop-off deadlines addresses tight time-window feasibility, while minimum-distance feasible insertion limits route distance.",
+      "fischetti1998": "Prize per added travel time balances collected reward against the tour budget at each insertion.",
+      "hoffman1993": "Branching on the uncovered leg with fewest compatible rotations targets the most constrained coverage choice; cost ordering favors cheaper rotations.",
+      "nagy2015": "Best-fit decreasing places larger indivisible requests first and selects the compatible load with least remaining capacity, aiming to use capacity efficiently."
+    },
+    "strategies": {
+      "barnhart2000": "revenue_per_demand",
+      "bodur2017": "lowest_transport_cost",
+      "cordeau2006": "tightest_window_first",
+      "fischetti1998": "prize_per_detour",
+      "hoffman1993": "most_constrained",
+      "nagy2015": "best_fit_decreasing"
+    }
+  },
+  "strategy_allowlist": {
+    "barnhart2000": [
+      "revenue_per_demand",
+      "highest_revenue"
+    ],
+    "bodur2017": [
+      "lowest_transport_cost",
+      "largest_capacity_first"
+    ],
+    "cordeau2006": [
+      "distance_insertion",
+      "tightest_window_first"
+    ],
+    "fischetti1998": [
+      "prize_per_detour",
+      "highest_prize",
+      "lowest_detour"
+    ],
+    "hoffman1993": [
+      "most_constrained",
+      "first_uncovered"
+    ],
+    "nagy2015": [
+      "first_fit_decreasing",
+      "best_fit_decreasing"
+    ]
+  },
+  "usage": {
+    "eval_count": 257,
+    "prompt_eval_count": 16347
+  }
+}
