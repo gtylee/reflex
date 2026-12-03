@@ -1,0 +1,25 @@
+# Selected fields sent to the bounded semantic authoring prompt.
+# The full 92-field profile is retained locally; no raw news values are sent.
+events.globaleventid
+events.event_day_utc
+events.eventcode
+events.eventbasecode
+events.eventrootcode
+events.quadclass
+events.goldsteinscale
+events.nummentions
+events.numsources
+events.numarticles
+events.avgtone
+events.dateadded_utc
+events.sourceurl
+gkg.gkg_record_id
+gkg.gkg_published_at_utc
+gkg.source_collection_id
+gkg.source_common_name
+gkg.document_identifier
+gkg.counts
+gkg.themes
+gkg.tone
+gkg.gcam_measures
+gkg.locations

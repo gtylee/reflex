@@ -121,6 +121,17 @@ def test_sqlite_uses_same_catalog_contract_and_preserves_declared_fk(tmp_path):
     assert reverse.proposed_cardinality == "one-to-many"
 
 
+def test_numeric_taxonomy_codes_are_categorical_and_numeric_ids_are_strings(tmp_path):
+    path = tmp_path / "codes.csv"
+    path.write_text("event_code,quad_class,global_event_id,amount_usd\n01,2,123,5.5\n040,1,124,7.5\n")
+    table = profile_sources([path]).catalog.tables[0]
+    fields = {field.name: field for field in table.fields}
+    assert fields["event_code"].inferred_type == "categorical"
+    assert fields["quad_class"].inferred_type == "categorical"
+    assert fields["global_event_id"].inferred_type == "string"
+    assert fields["amount_usd"].inferred_type == "number"
+
+
 def test_json_array_adapter_profiles_typed_fields_and_nulls(tmp_path):
     source = tmp_path / "inventory.json"
     source.write_text(json.dumps([
@@ -147,6 +158,14 @@ def test_luna_proposal_requires_exact_fields_and_measured_join(tmp_path):
     assert "T000" not in fake.messages[0]["content"]
     assert str(tmp_path) not in fake.messages[0]["content"]
     assert validate_proposal(proposal, bundle.catalog)["trade-counterparty"] == "many-to-one"
+    focus = ("trades.trade_id", "trades.counterparty_code", "trades.amount_usd", "trades.occurred_at",
+             "counterparties.counterparty_id", "counterparties.name", "counterparties.risk_tier")
+    focused = profile_summary(bundle.catalog, focus_fields=focus)
+    assert {field["name"] for table in focused["tables"] for field in table["fields"]} == {
+        "trade_id", "counterparty_code", "amount_usd", "occurred_at", "counterparty_id", "name", "risk_tier"}
+    with pytest.raises(OntologyProposalError, match="outside the authoring focus"):
+        author_proposal(bundle.catalog, goal="Review unusually large trade amounts.",
+            focus_fields=focus[:-1], model=FakeLuna(gold))
     invalid = json.loads(json.dumps(gold))
     invalid["relationships"][0]["hypothesis_id"] = "guessed-join"
     with pytest.raises(OntologyProposalError, match="no measured overlap"):
@@ -213,3 +232,31 @@ def test_reflex_cli_selects_optional_openai_provider_and_model(tmp_path, monkeyp
     report = json.loads(capsys.readouterr().out)
     assert selected == {"model": "test-openai-model", "max_calls": 1, "timeout": 90}
     assert report["provider_metadata"]["provider"] == "deterministic-test-double"
+
+
+def test_schema_interpretation_does_not_require_a_join_or_detector(tmp_path, monkeypatch, capsys):
+    import reflex.ontology_cli as ontology_cli
+    trade, parties = _write_trade_sources(tmp_path)
+    bundle = profile_sources([trade, parties])
+    proposal = _gold_from_catalog(bundle.catalog)
+    proposal["relationships"] = []
+    focus_path = tmp_path / "focus-fields.txt"
+    focus_path.write_text("\n".join(f"{entity['source_table']}.{item['source_field']}"
+        for entity in proposal["entities"] for item in entity["fields"].values()) + "\n")
+    provider = FakeLuna(proposal)
+    monkeypatch.setattr(ontology_cli, "CodexCliChat", lambda **_kwargs: provider)
+    workspace = tmp_path / "interpretation"
+    assert reflex_main(["ontology", "interpret", "--source", str(trade), "--source", str(parties),
+        "--goal", "Explain the source tables and their documented fields.", "--workspace", str(workspace),
+        "--source-context", "The documented join is only a measured hypothesis.",
+        "--focus-fields-file", str(focus_path)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "awaiting_semantic_review"
+    assert report["semantic_proposal"]["relationships"] == []
+    assert report["external_actions"] is False
+    prompt = provider.messages[0]["content"]
+    assert "The documented join is only a measured hypothesis." in prompt
+    assert "T000" not in prompt and str(tmp_path) not in prompt
+    saved = json.loads((workspace / "interpretation-candidate.json").read_text())
+    assert saved["interpretation_only"] is True
+    assert len(saved["authoring_focus_fields"]) == 8

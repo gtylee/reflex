@@ -213,6 +213,65 @@ def _current_bundle(candidate: dict[str, Any]) -> SourceBundle:
     return bundle
 
 
+def _authoring_chat(args: argparse.Namespace) -> Any:
+    if args.provider == "openai":
+        return OpenAIResponsesChat(model=args.model, max_calls=1, timeout=args.api_timeout)
+    return CodexCliChat(model=args.model or "gpt-6-luna", max_calls=1, timeout=180)
+
+
+def interpret(args: argparse.Namespace, *, model: Any | None = None) -> dict[str, Any]:
+    """Stage a schema-only semantic proposal without forcing a detector or join."""
+    bundle = profile_sources(args.source, sample_limit=args.sample_limit)
+    output = Path(args.workspace).expanduser().resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    chat = model or _authoring_chat(args)
+    context = args.source_context or ""
+    if args.source_context_file:
+        if context:
+            raise ValueError("use either --source-context or --source-context-file")
+        context = Path(args.source_context_file).expanduser().read_text(encoding="utf-8")
+    focus_fields = list(args.focus_field or ())
+    if args.focus_fields_file:
+        focus_fields.extend(line.strip() for line in Path(args.focus_fields_file).expanduser()
+            .read_text(encoding="utf-8").splitlines() if line.strip() and not line.lstrip().startswith("#"))
+    focus_fields = list(dict.fromkeys(focus_fields))
+    try:
+        proposal, provider = author_proposal(bundle.catalog, goal=args.goal,
+            clarification=args.clarification or "", source_context=context,
+            focus_fields=tuple(focus_fields), model=chat)
+    except Exception as error:
+        rejection = {"status": "rejected", "reason": str(error),
+            "provider_metadata": getattr(error, "provider_metadata",
+                chat.provider_metadata() if hasattr(chat, "provider_metadata") else None),
+            "candidate_staged": False, "approval_allowed": False}
+        write_json(output / "interpretation-rejection.json", rejection)
+        raise
+    candidate = candidate_record(bundle.catalog, proposal, provider, goal=args.goal,
+                                 source_paths=args.source)
+    candidate.update({"status": "awaiting_semantic_review", "interpretation_only": True,
+        "source_documentation_context": context,
+        "authoring_focus_fields": focus_fields,
+        "runtime_model_calls": 0, "external_actions": False})
+    write_json(output / "source-profile.json", bundle.catalog.model_dump(mode="json"))
+    write_json(output / "ontology-proposal.json", proposal.model_dump(mode="json"))
+    write_json(output / "interpretation-candidate.json", candidate)
+    return {"status": candidate["status"], "candidate_id": candidate["candidate_id"],
+        "version": candidate["version"], "tables": [{"name": table.name,
+            "source_format": table.source_format, "sampled_rows": table.sampled_rows,
+            "fields": len(table.fields), "primary_key_candidates": list(table.primary_key_candidates),
+            "timestamp_fields": [field.name for field in table.fields if field.timestamp_parse_count],
+            "unit_evidence_fields": [field.name for field in table.fields if field.unit_hint]}
+            for table in bundle.catalog.tables],
+        "relationship_hypotheses": [item.model_dump(mode="json")
+            for item in bundle.catalog.relationship_hypotheses],
+        "semantic_proposal": proposal.model_dump(mode="json"),
+        "provider_metadata": provider, "runtime_model_calls": 0, "external_actions": False,
+        "artifacts": {"source_profile": str(output / "source-profile.json"),
+            "proposal": str(output / "ontology-proposal.json"),
+            "review_candidate": str(output / "interpretation-candidate.json")},
+        "next": "review the interpretation candidate; no join, detector, or Reaction has been approved"}
+
+
 def _load_gold(path: str | None) -> OntologyProposal | None:
     return OntologyProposal.model_validate_json(Path(path).read_text()) if path else None
 
@@ -279,12 +338,7 @@ def prepare(args: argparse.Namespace, *, model: Any | None = None) -> dict[str, 
         derived(proposal, bundle.catalog)
         provider = saved.get("provider_metadata", {"provider": "saved-proposal", "calls_used": 0})
     else:
-        if model is not None:
-            chat = model
-        elif args.provider == "openai":
-            chat = OpenAIResponsesChat(model=args.model, max_calls=1, timeout=args.api_timeout)
-        else:
-            chat = CodexCliChat(model=args.model or "gpt-6-luna", max_calls=1, timeout=180)
+        chat = model or _authoring_chat(args)
         try:
             proposal, provider = author_proposal(bundle.catalog, goal=goal,
                 clarification=args.clarification or "", model=chat)
@@ -485,6 +539,22 @@ def main(argv: list[str] | None = None) -> int:
     prep.add_argument("--model", help="model ID override for the selected provider")
     prep.add_argument("--api-timeout", type=float, default=90,
         help="maximum seconds for the optional OpenAI API call (1–300)")
+    interpret_parser = sub.add_parser("interpret", help="profile sources and stage a semantic map without requiring a detector or join")
+    interpret_parser.add_argument("--source", action="append", required=True, help="local source file; repeat for separate tables")
+    interpret_parser.add_argument("--goal", required=True, help="what you need to understand from these sources")
+    interpret_parser.add_argument("--workspace", required=True)
+    interpret_parser.add_argument("--clarification", default="")
+    interpret_parser.add_argument("--source-context", default="",
+        help="short trusted data-dictionary context; max 4000 characters")
+    interpret_parser.add_argument("--source-context-file", help="read trusted data-dictionary context from this UTF-8 file")
+    interpret_parser.add_argument("--provider", choices=("codex", "openai"), default="codex")
+    interpret_parser.add_argument("--model", help="model ID override for the selected provider")
+    interpret_parser.add_argument("--api-timeout", type=float, default=90)
+    interpret_parser.add_argument("--sample-limit", type=int, default=5000)
+    interpret_parser.add_argument("--focus-field", action="append", default=[],
+        help="send only this table.field profile to the model; repeat to focus the authoring prompt")
+    interpret_parser.add_argument("--focus-fields-file",
+        help="read focused table.field names one per line; blank lines and # comments are ignored")
     prep.add_argument("--sample-limit", type=int, default=5000)
     prep.add_argument("--signal-entity", required=True)
     prep.add_argument("--signal-semantic", default="auto", help="semantic field; auto uses a uniquely profiled measure")
@@ -506,6 +576,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.multiplier <= 0:
                 raise ValueError("multiplier must be positive")
             result = prepare(args)
+        elif args.command == "interpret":
+            result = interpret(args)
         elif args.command == "approve":
             result = approve(args.workspace)
         else:
@@ -520,4 +592,4 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 
-__all__ = ["approve", "main", "prepare", "score"]
+__all__ = ["approve", "interpret", "main", "prepare", "score"]

@@ -169,6 +169,18 @@ def _column_profile(name: str, values: list[Any]) -> ColumnProfile:
     distinct = {_value_key(value) for value in observed_values}
     ratio = (len(distinct) / len(observed_values)) if observed_values else 0.0
     inferred_type, time_count, time_formats = _infer_type(values)
+    # Numeric-looking identifiers and taxonomy codes are labels, not quantities.
+    # Keep their observed values intact while avoiding misleading numeric types
+    # such as treating CAMEO code "01" as an arithmetic measurement.
+    normalized_name = re.sub(r"[^a-z0-9]+", "_", name.casefold()).strip("_")
+    code_field = bool(re.search(r"(?:^|_)(?:code|class|type|religion|ethnic)(?:_|$)", normalized_name)
+                      or normalized_name.endswith("code") or normalized_name.endswith("class")
+                      or normalized_name.endswith("_collection_id"))
+    if code_field and observed_values:
+        inferred_type, time_count, time_formats = "categorical", 0, ()
+    elif (normalized_name.endswith("_id") or normalized_name.endswith("id")
+          or normalized_name.endswith("_key")) and observed_values:
+        inferred_type, time_count, time_formats = "string", 0, ()
     unit_hint = unit_evidence = None
     for pattern, hint, evidence in _UNIT_RULES:
         if pattern.search(name):

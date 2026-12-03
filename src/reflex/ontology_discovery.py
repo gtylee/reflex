@@ -67,9 +67,23 @@ def canonical_digest(value: Any) -> str:
     return sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def profile_summary(catalog: SourceCatalog) -> dict[str, Any]:
+def profile_summary(catalog: SourceCatalog, *, focus_fields: tuple[str, ...] = ()) -> dict[str, Any]:
     """Metadata safe for authoring: omit paths and raw record values/identifiers."""
     summary = catalog.model_dump(mode="json")
+    if focus_fields:
+        focused = set(focus_fields)
+        known = {f"{table['name']}.{field['name']}" for table in summary["tables"] for field in table["fields"]}
+        unknown = focused - known
+        if unknown:
+            raise ValueError("unknown focus field(s): " + ", ".join(sorted(unknown)))
+        for table in summary["tables"]:
+            table["fields"] = [field for field in table["fields"]
+                               if f"{table['name']}.{field['name']}" in focused]
+            table["primary_key_candidates"] = [field for field in table["primary_key_candidates"]
+                if f"{table['name']}.{field}" in focused]
+        summary["relationship_hypotheses"] = [item for item in summary["relationship_hypotheses"]
+            if f"{item['from_table']}.{item['from_field']}" in focused
+            and f"{item['to_table']}.{item['to_field']}" in focused]
     for table in summary["tables"]:
         table.pop("source_path", None)
     return summary
@@ -117,10 +131,13 @@ def _json_object(text: str) -> dict[str, Any]:
 
 
 def author_proposal(catalog: SourceCatalog, *, goal: str, clarification: str = "",
+                    source_context: str = "", focus_fields: tuple[str, ...] = (),
                     model: Any | None = None) -> tuple[OntologyProposal, dict[str, Any]]:
     """Ask the configured chat provider to map evidence-backed source fields."""
     if not goal.strip() or len(goal) > 2000:
         raise ValueError("goal must contain 1 to 2000 characters")
+    if len(source_context) > 4000:
+        raise ValueError("source context must not exceed 4000 characters")
     chat = model or CodexCliChat(max_calls=1, timeout=180)
     prompt = f"""Draft a source-agnostic semantic ontology for the stated business goal.
 Return only one JSON object with keys ontology_id, ontology_version, entities, relationships, open_questions.
@@ -131,7 +148,8 @@ open_questions is an array of questions that need human clarification. Use only 
 Each relationship remains a hypothesis based on observed sample overlap and inferred cardinality. The evidence does not establish semantic truth; preserve that uncertainty in the meaning/evidence. If several source mappings are equally plausible or a field/relationship meaning cannot be grounded after considering the supplied business goal and clarification, leave that mapping unresolved and ask a concise question. Do not ask about detector thresholds, measurement policies, split proportions, reviewer approval decisions, or runtime actions; those belong to the later, explicitly versioned policy/approval workflow and are not ontology fields. The proposal itself is always staged as pending human approval. Never turn a relationship hypothesis into a declared fact. Do not produce SQL, executable code, or actions.
 Business goal: {goal}
 Human clarification, if provided: {clarification or '(none)'}
-Source catalog and sampled statistics (no raw record values): {json.dumps(profile_summary(catalog), sort_keys=True, separators=(',', ':'))}"""
+Source documentation context (interpret field names using this context, but do not invent undocumented value semantics): {source_context or '(none)'}
+Source catalog and sampled statistics (no raw record values; focus fields only): {json.dumps(profile_summary(catalog, focus_fields=focus_fields), sort_keys=True, separators=(',', ':'))}"""
     reply = chat.reply([{"role": "user", "content": prompt}])
     try:
         proposal = OntologyProposal.model_validate(_json_object(reply))
@@ -150,6 +168,14 @@ Source catalog and sampled statistics (no raw record values): {json.dumps(profil
         raise rejected
     try:
         validate_proposal(proposal, catalog)
+        if focus_fields:
+            allowed = set(focus_fields)
+            outside = sorted({f"{entity.source_table}.{mapping.source_field}"
+                for entity in proposal.entities for mapping in entity.fields.values()
+                if f"{entity.source_table}.{mapping.source_field}" not in allowed})
+            if outside:
+                raise OntologyProposalError("proposal used source fields outside the authoring focus: "
+                                            + ", ".join(outside))
     except OntologyProposalError as error:
         setattr(error, "provider_metadata", chat.provider_metadata() if hasattr(chat, "provider_metadata") else None)
         raise
