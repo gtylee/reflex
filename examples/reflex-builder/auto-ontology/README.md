@@ -24,7 +24,9 @@ manual reference ontology. The output must cite a source table/column for every
 entity/field and the exact foreign key for every relationship. Unsupported
 joins, ungrounded mappings, invalid JSON, or unresolved ambiguity prevent
 staging and approval. A manual reference is loaded only after authoring, for
-comparison. It is not used to repair or post-edit Luna's answer.
+comparison. It is not used to repair or post-edit Luna's answer. REFLEX derives
+relationship cardinality from the extracted keys rather than asking Luna to
+guess it.
 
 ## Install the optional, pinned checkout
 

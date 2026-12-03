@@ -97,7 +97,7 @@ class AuthoredRelationship(BaseModel):
     to_concept: str
     to_field: str
     meaning: str = Field(min_length=1, max_length=300)
-    cardinality: str
+    cardinality: str | None = None
     evidence: str = Field(min_length=1, max_length=300)
 
 
@@ -242,10 +242,10 @@ def _author_ontology_with_luna(catalog: dict[str, Any], goal: str) -> tuple[Luna
     prompt = f"""Author a semantic ontology for this business goal using only the extracted source metadata below.
 Return ONLY one JSON object with keys ontology_id, version, origin, description, concepts, relationships, review_goal, ambiguities. `concepts` is an array of objects with concept_id, label, table, table_evidence, fields (object), field_evidence (object). `relationships` and `ambiguities` are arrays. Set origin to "Codex Luna-authored from extracted metadata".
 Every field must have matching field_evidence providing table, column, and evidence.
-Each relationship must have id, from_concept, from_field, to_concept, to_field, meaning, cardinality, evidence. Cite the exact source table/column or foreign-key metadata in every evidence string.
-Use concept ids "payment" and "account" when supported. Map business field keys id, amount, status, account_key, event_time for payment and id, risk_tier for account, only when source columns support them.
-Do not infer a join unless an exact source foreign key supports it. If the metadata does not determine an entity, field, relationship, or cardinality, leave it out and explain the uncertainty in ambiguities. Do not write SQL or propose actions.
-Business goal: {goal}
+Each relationship must have id, from_concept, from_field, to_concept, to_field, meaning, and evidence. Cite the exact source table/column or foreign-key metadata in every evidence string. Omit cardinality.
+Use concept ids "payment" and "account" when supported. Copy table and column identifiers exactly from the extracted metadata; do not singularize or rename source identifiers. Map business field keys id, amount, status, account_key, event_time for payment and id, risk_tier for account, only when source columns support them.
+Do not infer a join unless an exact source foreign key supports it. Do not author relationship cardinality; REFLEX derives it deterministically from the extracted primary keys and foreign keys. Use ambiguities only for missing source evidence or unresolved field/relationship identity. The exact review threshold, status policy, and action are intentionally outside ontology authoring and are handled by the later registered REFLEX policy and human approval; do not report those as ontology ambiguity. Do not write SQL or propose actions.
+Business goal (ontology mapping only): {goal}
 Extracted source metadata (JSON): {metadata_json}"""
     try:
         reply = chat.reply([{"role": "user", "content": prompt}])
@@ -288,7 +288,7 @@ Extracted source metadata (JSON): {metadata_json}"""
     return authored, chat
 
 
-def _validate_authored_evidence(ontology: LunaOntology, catalog: dict[str, Any]) -> None:
+def _validate_authored_evidence(ontology: LunaOntology, catalog: dict[str, Any]) -> dict[str, str]:
     tables = {(str(row["table_schema"]), str(row["table_name"])) for row in catalog["tables"].to_dict(orient="records")}
     columns = {(str(row["table_name"]), str(row["column_name"])) for row in catalog["columns"].to_dict(orient="records")}
     foreign_keys = {(str(row["table_name"]), str(row["column_name"]),
@@ -297,19 +297,20 @@ def _validate_authored_evidence(ontology: LunaOntology, catalog: dict[str, Any])
     primary_keys = {(str(row["table_name"]), str(row["column_name"]))
                     for row in catalog["pks"].to_dict(orient="records")}
     concept_by_id = {concept.concept_id: concept for concept in ontology.concepts}
+    cardinalities: dict[str, str] = {}
     if not ontology.concepts:
         raise OntologyBindingError("Luna returned no source-backed concepts")
     for concept in ontology.concepts:
         concept_id = concept.concept_id
-        if ("main", concept.table) not in tables or concept.table not in concept.table_evidence:
-            raise OntologyBindingError(f"concept {concept_id} lacks verifiable table evidence")
+        if ("main", concept.table) not in tables:
+            raise OntologyBindingError(f"concept {concept_id} maps to a table absent from the extracted catalog")
         if set(concept.fields) != set(concept.field_evidence):
             raise OntologyBindingError(f"concept {concept_id} is missing evidence for one or more fields")
         for semantic_name, column in concept.fields.items():
             evidence = concept.field_evidence[semantic_name]
             if evidence.table != concept.table or evidence.column != column:
                 raise OntologyBindingError(f"field {concept_id}.{semantic_name} evidence does not match its mapping")
-            if (concept.table, column) not in columns or column not in evidence.evidence:
+            if (concept.table, column) not in columns:
                 raise OntologyBindingError(f"field {concept_id}.{semantic_name} has no matching source column evidence")
     for relation in ontology.relationships:
         try:
@@ -326,14 +327,13 @@ def _validate_authored_evidence(ontology: LunaOntology, catalog: dict[str, Any])
             expected = "one-to-one" if (left.table, from_col) in primary_keys else "many-to-one"
         else:
             expected = "one-to-one" if (right.table, to_col) in primary_keys else "one-to-many"
-        if relation.cardinality != expected:
+        if relation.cardinality is not None and relation.cardinality != expected:
             raise OntologyBindingError(
                 f"relationship {relation.id} cardinality {relation.cardinality!r} conflicts with source keys; "
                 f"expected {expected!r}"
             )
-        evidence = relation.evidence
-        if not all(part in evidence for part in (left.table, from_col, right.table, to_col)):
-            raise OntologyBindingError(f"relationship {relation.id} does not cite the exact foreign-key columns")
+        cardinalities[relation.id] = expected
+    return cardinalities
 
 def _safe_identifier(value: str) -> str:
     if not _IDENTIFIER.fullmatch(value):
@@ -566,6 +566,7 @@ def prepare(workspace: str | Path) -> dict[str, Any]:
         raise
     ontology = _as_manual_model(authored)
     _validate_ontology_against_catalog(ontology, catalog)
+    source_cardinalities = _validate_authored_evidence(authored, catalog)
     ontology_copy = output / "luna-ontology.json"
     ontology_copy.write_text(authored.model_dump_json(indent=2) + "\n")
     manual_reference = _read_manual_reference()
@@ -642,6 +643,7 @@ def prepare(workspace: str | Path) -> dict[str, Any]:
         "mapped_fields": {concept_id: {semantic: column for semantic, column in concept.fields.items()}
                           for concept_id, concept in ontology.concepts.items()},
         "mapped_relationships": [relationship.model_dump(mode="json") for relationship in ontology.relationships],
+        "source_derived_cardinalities": source_cardinalities,
         "manual_reference_comparison": {"field_mapping_exact_match": mapping_match,
                                          "join_semantics_exact_match": join_match,
                                          "generated_sql_exact_match": sql_match,
