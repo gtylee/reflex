@@ -57,12 +57,18 @@ class OllamaChat:
         self.timeout = timeout
 
     def reply(self, messages: list[dict[str, str]]) -> str:
+        text, _usage = self.reply_with_usage(messages)
+        return text
+
+    def reply_with_usage(self, messages: list[dict[str, str]]) -> tuple[str, dict[str, int]]:
         body = json.dumps({"model": self.model, "messages": messages, "stream": False}).encode()
         request = Request(self.endpoint + "/api/chat", data=body,
                           headers={"Content-Type": "application/json"}, method="POST")
         with urlopen(request, timeout=self.timeout) as response:
             payload = json.loads(response.read())
-        return str(payload["message"]["content"])
+        usage = {key: int(payload.get(key, 0)) for key in ("prompt_eval_count", "eval_count")
+                 if isinstance(payload.get(key), int)}
+        return str(payload["message"]["content"]), usage
 
 
 @dataclass

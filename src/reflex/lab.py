@@ -13,9 +13,28 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter
 from typing import Any
+from pydantic import BaseModel, ConfigDict, Field
 
 from .builder import OllamaChat
 from .builder_profiles import feature_value
+
+
+class LabReviewPolicy(BaseModel):
+    """Typed, review-only policy selected from fixed variants."""
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    candidate: str
+    source_field: str
+    comparator: str = ">"
+    threshold: float
+    abstain_on_missing: bool = True
+    review_only: bool = True
+    external_actions: bool = False
+
+
+def _model_call(model, messages):
+    if hasattr(model, "reply_with_usage"):
+        return model.reply_with_usage(messages)
+    return model.reply(messages), {}
 
 
 def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
@@ -53,18 +72,32 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
     }
     model = chat or _DeterministicPlanChat()
     model_started = perf_counter()
-    plans["llm_mapping_only"]["model_reply"] = model.reply([{"role": "user", "content":
-        f"Map this goal to a supplied field only: review unusual {domain} values. Available field: {field}. Return {field}."}])
-    plans["llm_condition_selection"]["model_reply"] = model.reply([{"role": "user", "content":
-        f"Choose exactly one registered lens candidate: {candidate}. Do not produce code or tools."}])
+    mapping_reply, mapping_usage = _model_call(model, [{"role": "user", "content":
+        f"Return exactly this registered field and nothing else: {field}. Goal: review unusual {domain} values."}])
+    selection_reply, selection_usage = _model_call(model, [{"role": "user", "content":
+        f"Choose exactly one registered lens candidate from upper_mean, upper_median. Reply with its exact name only."}])
+    mapping_valid = mapping_reply.strip() == field
+    llm_candidate = selection_reply.strip()
+    selection_valid = llm_candidate in candidates
+    if not selection_valid:
+        llm_candidate = None
+    plans["llm_mapping_only"]["model_reply"] = mapping_reply
+    plans["llm_condition_selection"]["model_reply"] = selection_reply
     model_latency = perf_counter() - model_started
     scored_scenarios = {}
+    scenario_policies = {}
     for scenario in ("clean", "feature_shift", "wording_shift", "source_mix", "missing_fields"):
         held, labels, original_values = _stress(domain, base_holdout, scenario)
         # Predictions freeze before the evaluator label dictionary is consulted.
         predictions, abstained = {}, {}
-        for name in ("locked_rules", "llm_mapping_only", "llm_condition_selection"):
-            selected_center = center if name in {"locked_rules", "llm_mapping_only"} else candidates[candidate]
+        for name, selected_name in (("locked_rules", "upper_median"),
+                                     ("llm_mapping_only", "upper_median"),
+                                     ("llm_condition_selection", llm_candidate),
+                                     ("typed_review_policy", "upper_median")):
+            if name == "llm_mapping_only" and not mapping_valid or name == "llm_condition_selection" and not selection_valid:
+                predictions[name], abstained[name] = set(), {row["event_id"] for row in held}
+                continue
+            selected_center = center if selected_name.endswith("median") else candidates[selected_name]
             output, abstentions = set(), set()
             for row in held:
                 try:
@@ -75,6 +108,9 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
                 if max(0, (value - selected_center) / scale) > threshold:
                     output.add(row["event_id"])
             predictions[name], abstained[name] = output, abstentions
+            if name == "typed_review_policy":
+                policy = LabReviewPolicy(candidate=selected_name, source_field=field, threshold=threshold)
+                scenario_policies[scenario] = policy.model_dump(mode="json")
         # A deliberately simple simulated baseline, labelled as a test double.
         predictions["free_form_classification_test_double"] = set()
         abstained["free_form_classification_test_double"] = set()
@@ -87,15 +123,19 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
             fn = len(ground_truth - predicted)
             scored[name] = {"correctness": (tp + len(universe - predicted - ground_truth)) / max(1, len(universe)),
                             "precision": tp / (tp + fp) if tp + fp else 0,
-                            "recall": tp / (tp + fn) if tp + fn else 0,
+                            "recall": tp / (tp + fn) if tp + fn else None,
                             "false_positive_rate": fp / max(1, len(universe - ground_truth)),
                             "abstentions": len(abstained[name]), "undetected_failures": fn,
                             "predictions": sorted(predicted), "label_count": len(ground_truth),
                             "provider_kind": "test-double" if "test_double" in name or name.startswith("locked") else provider,
                             "model_call_seconds": model_latency if name.startswith("llm_") else 0.0,
-                            "token_cost": None}
+                            "token_cost": ((mapping_usage.get("prompt_eval_count", 0) + mapping_usage.get("eval_count", 0))
+                                           if name == "llm_mapping_only" and mapping_usage else
+                                           (selection_usage.get("prompt_eval_count", 0) + selection_usage.get("eval_count", 0))
+                                           if name == "llm_condition_selection" and selection_usage else None)}
         scored_scenarios[scenario] = {"metrics": scored, "holdout_count": len(held),
             "label_count": len(ground_truth), "input_ids": [row["event_id"] for row in held],
+            "review_policy": scenario_policies[scenario],
             "evaluation_labels_opened_after_prediction": True,
             "perturbation": scenario, "evaluator_labels": sorted(ground_truth)}
     return {"experiment": "reflex-lab-paired-synthetic-v1", "domain": domain,
@@ -104,13 +144,17 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
             "same_heldout_event_ids": True, "labels_opened_after_predictions": True,
             "model_budget": {"llm_mapping_only_calls": 1, "llm_condition_selection_calls": 1,
                              "external_tools": 0, "external_actions": 0},
-            "plan": plans, "lens_selection": {"candidates": list(candidates), "selected": candidate,
+            "plan": plans, "lens_selection": {"candidates": list(candidates), "training_selected": candidate,
+                "llm_selected": llm_candidate,
+                "llm_selection_valid": selection_valid,
+                "llm_mapping_valid": mapping_valid,
                 "selection_metric": "median absolute deviation on later training block",
                 "threshold": threshold, "calibration_rate": .1},
             "provider": provider, "model_call_seconds": model_latency,
             "provider_metadata": {"name": provider, "model": getattr(chat, "model", None),
                                   "endpoint": getattr(chat, "endpoint", None)},
-            "token_cost": None, "note": "Ollama API does not expose budgeted token metering here; every plan uses the same prompts and offline event inputs. No tools or external actions are available.",
+            "token_cost": {"mapping": mapping_usage, "condition_selection": selection_usage},
+            "note": "Token usage is model-reported when available; it is not an external billing estimate. All variants use the same offline event inputs. No tools or external actions are available.",
             "scenarios": scored_scenarios, "limitations": ["This is not a comparison with a deployable general-purpose agent.",
                 "Synthetic cases do not estimate real-world performance.",
                 "The free-form row is a canned test double, not an actual agent baseline.",
@@ -120,8 +164,7 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
 def _stress(domain: str, holdout: list[dict[str, Any]], scenario: str):
     rows = deepcopy(holdout)
     values = [feature_value(domain, row, "amount" if domain == "payment-exception" else "portfolio_overlap") for row in rows]
-    baseline = max(values) if values else 0
-    evaluator_labels = {row["event_id"] for row, value in zip(rows, values, strict=True) if value == baseline}
+    evaluator_labels = set()
     original = {row["event_id"]: value for row, value in zip(rows, values, strict=True)}
     for index, row in enumerate(rows):
         attrs = row.setdefault("attributes", row)
@@ -139,6 +182,19 @@ def _stress(domain: str, holdout: list[dict[str, Any]], scenario: str):
             attrs["headline"] = "Update: " + str(attrs.get("headline", ""))
         elif scenario == "source_mix" and index % 2 == 0:
             row["source"] = "synthetic-alternate-feed"
+        elif scenario == "missing_fields" and index == 0:
+            # Inject a known positive, then remove its required measurement.
+            if domain == "payment-exception":
+                attrs["amount"] = 500.0
+            elif attrs.get("companies"):
+                holdings = dict(attrs.get("portfolio_holdings", {}))
+                holdings[attrs["companies"][0]] = .98
+                attrs["portfolio_holdings"] = holdings
+            evaluator_labels.add(row["event_id"])
+            if domain == "payment-exception":
+                attrs.pop("amount", None)
+            else:
+                attrs.pop("portfolio_holdings", None)
         elif scenario == "missing_fields" and index % 2 == 0:
             if domain == "payment-exception":
                 attrs.pop("amount", None)
@@ -146,9 +202,8 @@ def _stress(domain: str, holdout: list[dict[str, Any]], scenario: str):
                 attrs.pop("portfolio_holdings", None)
         try:
             value = feature_value(domain, row, "amount" if domain == "payment-exception" else "portfolio_overlap")
-            # Synthetic evaluator rule is registered before any predictions.
-            if scenario == "clean" and value >= baseline:
-                evaluator_labels.add(row["event_id"])
+            # Clean, wording-only and source-only stress contain no positives by
+            # construction; feature_shift positives are the injected values.
         except (ValueError, KeyError, TypeError):
             pass
     return rows, evaluator_labels, original
@@ -156,7 +211,10 @@ def _stress(domain: str, holdout: list[dict[str, Any]], scenario: str):
 
 class _DeterministicPlanChat:
     def reply(self, messages):
-        return "Use only the registered field and candidate provided; no code or action." 
+        prompt = messages[-1]["content"]
+        if "registered field" in prompt:
+            return "amount" if "payment-exception" in prompt else "portfolio_overlap"
+        return "upper_median"
 
 
 def main(argv=None) -> int:
