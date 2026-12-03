@@ -88,7 +88,7 @@ uv run reflex builder --sample examples/reflex-builder/conversational/payment-ev
   --out payment-review.json
 ```
 
-The CLI uses Ollama at `http://localhost:11434` by default. Set `REFLEX_OLLAMA_MODEL` and optionally `REFLEX_OLLAMA_URL`; pass `--model deterministic` for an offline walkthrough. The guide, synthetic payment and news files are in [`examples/reflex-builder/conversational/`](examples/reflex-builder/conversational/README.md). Both profiles use the reusable lens-package builder with training-only candidate selection and a chronological calibration review-rate budget. Review the replay and explicitly approve the saved configuration. It emits review observations only and does not perform external actions.
+The CLI uses Ollama at `http://localhost:11434` by default. Set `REFLEX_OLLAMA_MODEL` and optionally `REFLEX_OLLAMA_URL`; pass `--model deterministic` for an offline walkthrough or `--model codex` for the bounded Codex CLI provider. The guide, synthetic payment and news files are in [`examples/reflex-builder/conversational/`](examples/reflex-builder/conversational/README.md). Both profiles use the reusable lens-package builder with training-only candidate selection and a chronological calibration review-rate budget. Review the replay and explicitly approve the saved configuration. It emits review observations only and does not perform external actions. See the [Codex CLI provider guide](docs/codex-cli-provider.md) for its safety limits and measured token overhead.
 
 The same proposal, chronological replay, explicit approval, and new-event scoring flow also supports the existing real-data taxi, office-temperature, and BPI 2017 lenses. See the [real-data Builder walkthrough](examples/reflex-builder/real-data-builder.md) for commands, corrections, measured results, and label limitations.
 
@@ -101,7 +101,7 @@ uv run reflex lab --sample examples/reflex-builder/conversational/payment-events
   --domain payment-exception --model deterministic --out reflex-lab-report.json
 ```
 
-Use `--model ollama` for local mapping and selection calls. Token usage is reported as unavailable when the local API does not supply metering. The harness does not compare a deployable general-purpose agent and does not enable tools or external actions.
+Use `--model ollama` for local mapping and selection calls, or `--model codex` for two bounded Codex CLI calls. Token usage is reported as unavailable when the provider does not supply metering. The harness does not compare a deployable general-purpose agent and does not enable tools or external actions.
 
 ## Code map
 

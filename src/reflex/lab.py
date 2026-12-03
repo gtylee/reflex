@@ -18,6 +18,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from .builder import OllamaChat
+from .chat_providers import CodexCliChat, CodexProviderError
 from .builder_profiles import feature_value
 
 
@@ -201,6 +202,9 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
             "review_policy": scenario_policies[scenario],
             "evaluation_labels_opened_after_prediction": True,
             "perturbation": scenario, "evaluator_labels": sorted(ground_truth)}
+    provider_details = (chat.provider_metadata() if chat is not None and hasattr(chat, "provider_metadata")
+                       else {"name": provider, "model": getattr(chat, "model", None),
+                             "endpoint": getattr(chat, "endpoint", None)})
     return {"experiment": "reflex-lab-paired-synthetic-v1", "domain": domain,
             "input_event_count": len(events), "split_counts": {"fit": len(train), "selection": len(selection),
             "calibration": len(calibration), "heldout": len(base_holdout)},
@@ -223,8 +227,7 @@ def run_lab(*, domain: str, events: list[dict[str, Any]], chat=None,
                 "threshold": threshold,
                 "policy": "threshold" if alert_enabled else "no_alert_abstain"},
             "provider": provider, "model_call_seconds": model_latency,
-            "provider_metadata": {"name": provider, "model": getattr(chat, "model", None),
-                                  "endpoint": getattr(chat, "endpoint", None)},
+            "provider_metadata": provider_details,
             "token_cost": {"mapping": mapping_usage, "condition_selection": selection_usage},
             "note": "Token usage is model-reported when available; it is not an external billing estimate. All variants use the same offline event inputs. No tools or external actions are available.",
             "scenarios": scored_scenarios, "limitations": ["This is not a comparison with a deployable general-purpose agent.",
@@ -301,7 +304,7 @@ def main(argv=None) -> int:
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--domain", choices=("payment-exception", "portfolio-news"), required=True)
     parser.add_argument("--out", default="reflex-lab-report.json")
-    parser.add_argument("--model", choices=("ollama", "deterministic"), default="deterministic")
+    parser.add_argument("--model", choices=("ollama", "deterministic", "codex"), default="deterministic")
     args = parser.parse_args(argv)
     if args.synthetic_rows:
         events = generate_synthetic_events(args.domain, seed=args.seed, count=args.synthetic_rows)
@@ -309,9 +312,19 @@ def main(argv=None) -> int:
         events = [json.loads(line) for line in Path(args.sample).read_text().splitlines() if line.strip()]
     else:
         parser.error("provide --sample or --synthetic-rows")
-    model = OllamaChat() if args.model == "ollama" else _DeterministicPlanChat()
-    report = run_lab(domain=args.domain, events=events, chat=model,
-                     provider="ollama" if args.model == "ollama" else "deterministic-test-double")
+    try:
+        model = (CodexCliChat() if args.model == "codex" else
+                 OllamaChat() if args.model == "ollama" else _DeterministicPlanChat())
+    except CodexProviderError as error:
+        print(json.dumps({"error": str(error), "provider": "codex-cli"}, indent=2))
+        return 2
+    provider = "codex-cli" if args.model == "codex" else (
+        "ollama" if args.model == "ollama" else "deterministic-test-double")
+    try:
+        report = run_lab(domain=args.domain, events=events, chat=model, provider=provider)
+    except CodexProviderError as error:
+        print(json.dumps({"error": str(error), "provider": model.provider_metadata()}, indent=2))
+        return 2
     output_path = Path(args.out)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report, indent=2) + "\n")

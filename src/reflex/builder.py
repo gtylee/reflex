@@ -156,6 +156,8 @@ class BuilderSession:
                   "approved_at": datetime.now(timezone.utc).isoformat(),
                   "replay": self.replay,
                   "lens_package": package_path.name,
+                  "provider_metadata": (self.model.provider_metadata() if hasattr(self.model, "provider_metadata")
+                                       else {"provider": type(self.model).__name__}),
                   "safety": "review-only; no external action is enabled"}
         target.write_text(json.dumps(output, indent=2) + "\n")
         return target

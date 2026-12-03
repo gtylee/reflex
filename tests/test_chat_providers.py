@@ -1,0 +1,97 @@
+import json
+import subprocess
+
+import pytest
+
+from reflex.chat_providers import CodexCliChat, CodexProviderError
+
+
+def fake_cli(tmp_path):
+    path = tmp_path / "codex"
+    path.write_text("fake executable")
+    return path
+
+
+def test_codex_cli_provider_uses_read_only_temp_workspace_and_typed_output(monkeypatch, tmp_path):
+    executable = fake_cli(tmp_path)
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if argv[-1] == "--version":
+            return subprocess.CompletedProcess(argv, 0, "codex-cli test-version\n", "")
+        # The fake CLI writes into the isolated cwd passed by the provider.
+        (kwargs["cwd"] / "response.json").write_text(json.dumps({"response": "upper_median"}))
+        usage = json.dumps({"type": "event_msg", "payload": {"input_tokens": 12, "output_tokens": 3}})
+        return subprocess.CompletedProcess(argv, 0, usage + "\n", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    chat = CodexCliChat(executable=str(executable), max_calls=1, timeout=10)
+    reply, usage = chat.reply_with_usage([{"role": "user", "content": "Pick a registered lens."}])
+    assert reply == "upper_median"
+    assert usage == {"prompt_eval_count": 12, "eval_count": 3}
+    argv, kwargs = calls[1]
+    assert argv[1:3] == ["--disable", "shell_tool"]
+    assert "--sandbox" in argv and argv[argv.index("--sandbox") + 1] == "read-only"
+    assert "--ephemeral" in argv and "--ignore-user-config" in argv
+    assert kwargs["cwd"] != tmp_path and kwargs["cwd"].name.startswith("reflex-codex-chat-")
+    metadata = chat.provider_metadata()
+    assert metadata["provider"] == "codex-cli"
+    assert metadata["cli_version"] == "codex-cli test-version"
+    assert metadata["calls_used"] == 1
+    assert metadata["total_tokens"] == {"prompt_tokens": 12, "completion_tokens": 3}
+    with pytest.raises(CodexProviderError, match="budget exhausted"):
+        chat.reply([{"role": "user", "content": "Second call"}])
+
+
+def test_codex_cli_provider_surfaces_nonzero_exit_without_fallback(monkeypatch, tmp_path):
+    executable = fake_cli(tmp_path)
+
+    def run(argv, **kwargs):
+        if argv[-1] == "--version":
+            return subprocess.CompletedProcess(argv, 0, "codex-cli test-version", "")
+        return subprocess.CompletedProcess(argv, 7, "", "sensitive diagnostics omitted")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    chat = CodexCliChat(executable=str(executable), max_calls=2)
+    with pytest.raises(CodexProviderError, match="exited with code 7"):
+        chat.reply([{"role": "user", "content": "Try this"}])
+    assert chat.provider_metadata()["calls"][0]["exit_code"] == 7
+    assert "sensitive diagnostics omitted" not in str(chat.provider_metadata())
+
+
+def test_codex_cli_provider_surfaces_timeout_and_invalid_structured_output(monkeypatch, tmp_path):
+    executable = fake_cli(tmp_path)
+
+    def timeout_run(argv, **kwargs):
+        if argv[-1] == "--version":
+            return subprocess.CompletedProcess(argv, 0, "codex-cli test-version", "")
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", timeout_run)
+    chat = CodexCliChat(executable=str(executable), timeout=2)
+    with pytest.raises(CodexProviderError, match="timed out"):
+        chat.reply([{"role": "user", "content": "Try this"}])
+    assert chat.provider_metadata()["calls"][0]["status"] == "timeout"
+
+    def invalid_run(argv, **kwargs):
+        if argv[-1] == "--version":
+            return subprocess.CompletedProcess(argv, 0, "codex-cli test-version", "")
+        (kwargs["cwd"] / "response.json").write_text('{"response": 10, "extra": true}')
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", invalid_run)
+    chat = CodexCliChat(executable=str(executable))
+    with pytest.raises(CodexProviderError, match="failed the required output schema"):
+        chat.reply([{"role": "user", "content": "Try this"}])
+    assert chat.provider_metadata()["calls"][0]["status"] == "invalid_structured_response"
+
+
+def test_codex_provider_rejects_unbounded_or_fractional_limits(tmp_path):
+    executable = fake_cli(tmp_path)
+    with pytest.raises(ValueError, match="timeout must be between"):
+        CodexCliChat(executable=str(executable), timeout=0)
+    with pytest.raises(ValueError, match="call budget must be an integer"):
+        CodexCliChat(executable=str(executable), max_calls=1.5)
+    with pytest.raises(ValueError, match="call budget must be between"):
+        CodexCliChat(executable=str(executable), max_calls=11)

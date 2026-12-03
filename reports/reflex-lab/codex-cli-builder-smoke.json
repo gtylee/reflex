@@ -1,0 +1,143 @@
+{
+  "spec": {
+    "domain": "payment-exception",
+    "goal": "Review unusually high payment amounts",
+    "rationale": "A rare large payment may deserve a human check",
+    "source_field": "amount",
+    "review_rate": 0.1,
+    "review_only": true,
+    "function_ref": "payment.exception.review@1",
+    "version": 1
+  },
+  "approved": true,
+  "approved_at": "2026-12-03T10:57:24.494528+00:00",
+  "replay": {
+    "event_count": 25,
+    "alert_count": 1,
+    "alert_rate": 0.04,
+    "review_budget": {
+      "calibration_rate": 0.1,
+      "equivalent_reviews_for_sample": 3
+    },
+    "calibration": {
+      "requested_review_rate": 0.1,
+      "calibration_rows": 5,
+      "calibration_alerts": 0,
+      "threshold": 0.0,
+      "candidate_selection": [
+        {
+          "candidate_ref": "builder.review-signal.mean@1",
+          "metric": "median_absolute_error",
+          "loss": 7.666666666666664
+        },
+        {
+          "candidate_ref": "builder.review-signal.median@1",
+          "metric": "median_absolute_error",
+          "loss": 8.0
+        }
+      ],
+      "selected_candidate": "builder.review-signal.mean@1",
+      "source_fingerprint": "99be76b8a92e2660f03efc5d437282c42436e2c523b9e398eae1c51eb3e3bdd5"
+    },
+    "examples": [
+      {
+        "event": {
+          "event_id": "payment-019",
+          "event_type": "payment.review",
+          "event_time": "2026-11-01T10:30:00Z",
+          "entity_ids": [
+            "acct-3"
+          ],
+          "attributes": {
+            "amount": 420,
+            "status": "settled",
+            "exception_code": ""
+          }
+        },
+        "result": {
+          "observed": 420.0,
+          "expected": 73.2,
+          "scale": 28.465920000000004,
+          "candidate_method": "mean",
+          "score": 12.182989343046,
+          "threshold": 0.0,
+          "is_anomaly": true,
+          "event_id": "payment-019",
+          "evidence": [
+            "payment-019"
+          ],
+          "lens_id": "builder.review-signal.mean",
+          "lens_version": "7c179166812a507e",
+          "action": "review",
+          "review_only": true
+        }
+      },
+      {
+        "event": {
+          "event_id": "payment-001",
+          "event_type": "payment.review",
+          "event_time": "2026-11-01T09:00:00Z",
+          "entity_ids": [
+            "acct-1"
+          ],
+          "attributes": {
+            "amount": 40,
+            "status": "settled",
+            "exception_code": ""
+          }
+        },
+        "result": {
+          "observed": 40.0,
+          "expected": 73.2,
+          "scale": 28.465920000000004,
+          "candidate_method": "mean",
+          "score": 0.0,
+          "threshold": 0.0,
+          "is_anomaly": false,
+          "event_id": "payment-001",
+          "evidence": [
+            "payment-001"
+          ],
+          "lens_id": "builder.review-signal.mean",
+          "lens_version": "7c179166812a507e",
+          "action": "record",
+          "review_only": true
+        }
+      }
+    ],
+    "warning": "Historical replay is illustrative; labels were not supplied or used."
+  },
+  "lens_package": "codex-cli-builder-smoke.v1.lens.json",
+  "provider_metadata": {
+    "provider": "codex-cli",
+    "model": "gpt-6-luna",
+    "cli_version": "codex-cli 0.171.0-alpha.13.2",
+    "cli_installation": "bundled-app",
+    "reasoning_effort": "low",
+    "sandbox": "read-only",
+    "working_directory": "temporary isolated directory",
+    "max_calls": 1,
+    "calls_used": 1,
+    "calls": [
+      {
+        "call": 1,
+        "status": "succeeded",
+        "exit_code": 0,
+        "duration_seconds": 8.691,
+        "response_valid": true,
+        "token_usage": {
+          "prompt_tokens": 15937,
+          "completion_tokens": 44
+        },
+        "prompt_tokens": 15937,
+        "completion_tokens": 44
+      }
+    ],
+    "total_tokens": {
+      "prompt_tokens": 15937,
+      "completion_tokens": 44
+    },
+    "timeout_seconds": 150.0
+  },
+  "safety": "review-only; no external action is enabled"
+}
