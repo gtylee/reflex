@@ -20,6 +20,10 @@ def positive(value: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    command_args = sys.argv[1:] if argv is None else argv
+    if command_args[:1] == ["builder"]:
+        from .lifecycle_cli import main as builder_main
+        return builder_main(command_args[1:])
     parser = argparse.ArgumentParser(prog="reflex news-watch", description="Write a rolling portfolio manager news brief.")
     parser.add_argument("--portfolio", type=Path, required=True, help="holdings and factor mappings in JSON")
     parser.add_argument("--mcp-dir", type=Path, default=Path(".reflex-news-mcp"), help="installed finance-news-mcp checkout")

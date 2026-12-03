@@ -1,5 +1,6 @@
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -123,3 +124,63 @@ def test_cli_dispatch_and_polling(tmp_path, monkeypatch):
     assert calls == [["ft"], ["ft"]] and "OPEC+ meeting" in (tmp_path / "brief.md").read_text()
     assert main(args) == 1
     assert "No feed supplied current articles" in (tmp_path / "brief.md").read_text()
+
+
+def test_news_builder_stage_preview_approval_feedback_and_restart(tmp_path, monkeypatch):
+    from reflex.core.storage import StateStore
+    from reflex.news_watch import lifecycle
+
+    class Chat:
+        def __init__(self, reply):
+            self.value = reply
+
+        def reply(self, _messages):
+            return self.value
+
+    book = portfolio()
+    config = tmp_path / "portfolio.json"
+    config.write_text(book.model_dump_json())
+    out = tmp_path / "watch"
+    title = "Alpha Inc cuts guidance after OPEC+ decision"
+    recent = datetime.now(timezone.utc)
+    feeds = [Feed("ft", [row(title, "feedback", recent.isoformat())])]
+    # Create a local replay fixture as the previous public-feed poll would.
+    write_brief(book, feeds, out, recent, 48, 8)
+    with pytest.raises(ValueError, match="unsupported goal"):
+        lifecycle.propose(book, out, "Place trade orders automatically", chat=Chat("{}"))
+    intent_chat = Chat(json.dumps({"function_ref": "watch-portfolio-exposure@1.3",
+                                   "summary": "Review portfolio issuer and factor exposure.", "review_only": True}))
+    candidate = lifecycle.propose(book, out, "Find portfolio relevant finance headlines", chat=intent_chat)
+    assert candidate["status"] == "staged" and candidate["version"] == "v1"
+    replay = lifecycle.preview(book, out, candidate["candidate_id"])
+    assert replay["events_replayed"] == 1 and replay["review_findings"] == 1
+    assert "does not establish precision" in replay["limitation"]
+    lifecycle.approve(book, out, candidate["candidate_id"])
+
+    correction_chat = Chat(json.dumps({"condition": "exact_headline", "exact_headline": title,
+                                       "decision": "suppress_review", "summary": "Seasonal quarter-end filing."}))
+    event = source_event(feeds[0].rows[0], "ft")
+    feedback = lifecycle.propose_correction(out, candidate["candidate_id"], event.event_id,
+                                            "This is a routine quarter-end seasonal filing.", chat=correction_chat)
+    impact = lifecycle.correction_replay(book, out, feedback["feedback_id"])
+    assert impact["replay"]["would_suppress_review_findings"] == 1
+    lifecycle.approve_correction(book, out, feedback["feedback_id"])
+
+    # The actual same CLI poll path can restart and replay identical editions.
+    async def feed_once(_server, sources, limit):
+        assert sources == ["ft"] and limit == 1
+        return feeds
+
+    monkeypatch.setattr(lifecycle, "fetch_feeds", feed_once)
+    first = lifecycle.poll(book, out, candidate["candidate_id"], tmp_path, ["ft"], limit=1)
+    second = lifecycle.poll(book, out, candidate["candidate_id"], tmp_path, ["ft"], limit=1)
+    assert first["llm_calls"] == second["llm_calls"] == 0
+    with closing(EventStore(out / "events.duckdb")) as ledger:
+        assert ledger.count_native_events() == 1
+        reviews = [e for e in ledger.events() if e.event_kind == "observation"]
+    assert any(e.payload.get("reviewer_feedback_id") == feedback["feedback_id"]
+               and e.payload["review"] is False for e in reviews)
+    with closing(StateStore(out / "state.sqlite")) as state:
+        assert state.get("knowledge", "news-watch-knowledge")["corrections"][0]["status"] == "approved"
+        updated = state.get("knowledge", "news-reaction:" + candidate["candidate_id"])
+        assert updated["version"] == "v2"

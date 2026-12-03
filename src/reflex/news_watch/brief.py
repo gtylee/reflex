@@ -9,6 +9,7 @@ import re
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
+from reflex.contracts.reactions import ReactionDefinition
 from reflex.core.models.events import NativeEvent, ObservationEvent
 from reflex.core.storage import EventStore, StateStore
 from reflex.registry import FunctionRegistry
@@ -43,7 +44,7 @@ def _latest_articles(ledger, start, end, sources) -> list[NativeEvent]:
 
 
 def write_brief(portfolio: Portfolio, feeds: list[Feed], out: Path, now: datetime,
-                hours: int, top: int) -> tuple[Path, bool]:
+                hours: int, top: int, reaction_override: ReactionDefinition | None = None) -> tuple[Path, bool]:
     out.mkdir(parents=True, exist_ok=True)
     start = now - timedelta(hours=hours)
     coverage, admitted = [], []
@@ -72,9 +73,11 @@ def write_brief(portfolio: Portfolio, feeds: list[Feed], out: Path, now: datetim
         articles = _latest_articles(ledger, start, now, [f.source for f in feeds])
         functions = FunctionRegistry()
         functions.register_many(news_functions())
-        reaction = definition(portfolio)
+        reaction = reaction_override or definition(portfolio)
         if state.get("operational", "watch_portfolio") != portfolio.model_dump():
             state.set("operational", "watch_portfolio", portfolio.model_dump(), "load supplied holdings and factors")
+        if state.get("knowledge", "news-watch-knowledge") is None:
+            state.set("knowledge", "news-watch-knowledge", {"corrections": []}, "initialize reviewer knowledge")
         runtime = ReactionRuntime(ledger, state, functions)
         review_ids = {}
         for article in articles:

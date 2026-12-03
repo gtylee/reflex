@@ -71,8 +71,9 @@ CATALYSTS = (
     ("Management change", ("CEO change", "steps down", "resigns", "names CEO", "new CEO"),
      "Confirm the succession terms and whether the incoming management has changed the capital allocation plan.", 2),
 )
-REF = FunctionRef(function_id="watch-portfolio-exposure", version="1.2", kind="lens")
+REF = FunctionRef(function_id="watch-portfolio-exposure", version="1.3", kind="lens")
 PORTFOLIO_STATE = "operational:watch_portfolio"
+KNOWLEDGE_STATE = "knowledge:news-watch-knowledge"
 
 
 def _review_plan(category: str, questions: list[str]) -> dict:
@@ -135,8 +136,13 @@ def assess(event: Event, snapshot: dict) -> list[ObservationEvent]:
         priority = 1
     questions = ([review] if review and direct else []) + [portfolio.factors[f].review for f in factors]
     review_plan = _review_plan(category, questions) if priority > 0 else None
-    return [ObservationEvent(
-        event_id=stable_id(REF.ref, portfolio.fingerprint, event.event_id),
+    # Include the versioned knowledge state in finding identity so a replay
+    # after an approved correction can append a revised finding without mutating
+    # the previous audit record.
+    knowledge = snapshot.get(KNOWLEDGE_STATE, {})
+    knowledge_digest = sha256(json.dumps(knowledge, sort_keys=True).encode()).hexdigest()
+    observation = ObservationEvent(
+        event_id=stable_id(REF.ref, portfolio.fingerprint, event.event_id, knowledge_digest),
         event_type="observation.portfolio_news_review", event_time=event.event_time,
         entity_ids=tuple(e["symbol"] for e in exposures), source=f"lens:{REF.ref}",
         parent_event_ids=(event.event_id,), lens_id=REF.function_id, lens_version=REF.version,
@@ -146,7 +152,24 @@ def assess(event: Event, snapshot: dict) -> list[ObservationEvent]:
                  "factor_context": [portfolio.factors[f].why_it_matters for f in factors],
                  "gross_weight_pct": sum(abs(e["weight_pct"]) for e in exposures),
                  "review_plan": review_plan},
-    )]
+    )
+    # Reviewer knowledge is exact-headline, portfolio-scoped, and date-bounded.
+    # It changes only the local review queue; it never suppresses the source event.
+    for correction in knowledge.get("corrections", []):
+        if (correction.get("status") == "approved"
+                and correction.get("decision") == "suppress_review"
+                and correction.get("condition") == "exact_headline"
+                and correction.get("exact_headline") == headline
+                and correction.get("scope", {}).get("portfolio_sha256") == portfolio.fingerprint
+                and correction.get("valid_from", "9999") <= event.event_time.date().isoformat()
+                <= correction.get("valid_until", "0000")):
+            payload = dict(observation.payload)
+            payload.update({"review": False, "category": "Reviewer-suppressed story",
+                            "priority": 0, "questions": [], "review_plan": None,
+                            "reviewer_feedback_id": correction.get("feedback_id")})
+            observation = observation.model_copy(update={"payload": payload})
+            break
+    return [observation]
 
 
 def news_functions() -> tuple[FunctionSpec, ...]:
@@ -157,6 +180,6 @@ def definition(portfolio: Portfolio) -> ReactionDefinition:
     # Runtime caches runs by reaction/version/trigger. A changed book gets a fresh assessment.
     return ReactionDefinition(
         reaction_id=f"portfolio_news_watch/{portfolio.fingerprint}", version=REF.version,
-        subscriptions=("news.feed_article",), state_requirements=(PORTFOLIO_STATE,),
+        subscriptions=("news.feed_article",), state_requirements=(PORTFOLIO_STATE, KNOWLEDGE_STATE),
         nodes=(ReactionNode(node_id="review", function=REF, accepts_event_types=("news.feed_article",)),),
     )

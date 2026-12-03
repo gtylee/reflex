@@ -25,6 +25,40 @@ Add `--interval 900` to poll every 15 minutes until Ctrl-C. The process rereads 
 
 Copy [the example portfolio](../examples/news-watch/portfolio.json) and edit its holdings. Use signed percentages of portfolio NAV, so a 5% short is `-5`. A partial book is supported. Each holding names the factors applicable to it. Each factor defines terms to find in feed text, why it matters to the book, and a review question. Edit those explanations when changing the holdings. Use `--out` to keep each portfolio's brief and history in its own directory.
 
+## Conversational Builder and shadow mode
+
+The Builder accepts a goal in plain language, then maps it to the one installed, registered portfolio-news lens. The model can summarize the intent; it cannot create functions or executable rules. The output is a versioned typed Reaction stored in the local SQLite knowledge ledger. Historical replay shows examples from the saved article ledger, but publisher feeds do not include expert relevance or outcome labels, so this preview cannot establish precision or recall.
+
+```bash
+uv run --extra news reflex news-watch builder propose \
+  --portfolio examples/news-watch/portfolio.json \
+  --goal "Surface portfolio-relevant issuer and factor news for a human review queue"
+# Copy the returned candidate ID, inspect the historical replay, then explicitly approve.
+uv run --extra news reflex news-watch builder preview \
+  --portfolio examples/news-watch/portfolio.json --candidate reaction-...
+uv run --extra news reflex news-watch builder approve \
+  --portfolio examples/news-watch/portfolio.json --candidate reaction-...
+uv run --extra news reflex news-watch builder poll \
+  --portfolio examples/news-watch/portfolio.json --candidate reaction-... \
+  --source ft --limit 5
+```
+
+Approval enables local **shadow mode** only. Polling stores feed editions, runs the deterministic registered lens and writes the local brief; it makes no model calls per story and has no trade, publish, or other external action capability. Repeating a poll is idempotent for the same article edition, including after restart.
+
+Reviewer feedback can be staged against a saved event ID. The supported first-pass correction is deliberately narrow: suppress review for that exact headline, scoped to the current portfolio and an explicit date interval. Replay shows how many saved events it would affect. A separate explicit approval adds it to versioned local knowledge and increments the Reaction version; rejection leaves the active knowledge unchanged.
+
+```bash
+uv run --extra news reflex news-watch builder correction propose \
+  --candidate reaction-... --event-id EVENT_ID \
+  --context "This is a routine quarter-end seasonal filing."
+uv run --extra news reflex news-watch builder correction replay \
+  --portfolio examples/news-watch/portfolio.json --feedback feedback-...
+uv run --extra news reflex news-watch builder correction approve \
+  --portfolio examples/news-watch/portfolio.json --feedback feedback-...
+```
+
+The default conversation provider is the bounded local Codex CLI Luna provider. It is called only for a user-requested proposal or correction; its reply must pass a closed Pydantic schema and allowlist. Proposal calls receive the goal and registered-function description, not the portfolio contents or feed history. Correction calls receive only the exact evidenced headline and reviewer context. No credentials are written or returned in output. The preview, approval, replay, polling and scoring paths do not call the model.
+
 ## How to interpret the queue
 
 - **Issuer catalysts.** Literal issuer names, aliases and case-sensitive ticker mentions identify positions. One- and two-character symbols require a cashtag or exchange prefix. Catalyst terms in the headline flag credit and liquidity, earnings, regulation, corporate actions, operations or management changes. A mention alone appears under *Other issuer mentions*.
