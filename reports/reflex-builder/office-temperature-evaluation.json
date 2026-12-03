@@ -1,0 +1,19 @@
+{
+  "dataset": "office-temperature",
+  "label_file_sha256": "1e1fbc4601321aad8d0f8b3784c8134299379f68f6c1f7777565f8ffd57ab6b1",
+  "heldout_period": [
+    "2014-01-01T00:00:00+00:00",
+    "2014-05-28T15:00:00+00:00"
+  ],
+  "label_unit": "time windows, not individual event truth",
+  "final_policy": {
+    "flagged_events": 205,
+    "flagged_event_window_overlaps": 42,
+    "eligible_windows": 1,
+    "windows_with_any_flag": 1
+  },
+  "warning": "Window overlap is a coverage check, not precision/recall; points outside windows are not individually labeled.",
+  "queued_case_openings": 31,
+  "queued_cases_in_windows": 8,
+  "queued_windows_hit": 1
+}

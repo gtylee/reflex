@@ -17,3 +17,8 @@ candidate implementations to `build_lens_package`. Saved packages contain
 fitted state and metadata, while candidate code remains in the example or its
 separately installed provider. The held-out evaluation data and labels are
 handled by the example scripts after the package has been frozen.
+
+The same review, approval, replay, and new-event scoring sequence is available
+from the conversational CLI for all three datasets. See the [real-data Builder
+walkthrough](real-data-builder.md) for source downloads, commands, correction
+replay, results, and label limitations.

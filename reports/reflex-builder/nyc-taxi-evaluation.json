@@ -1,0 +1,28 @@
+{
+  "dataset": "nyc-taxi",
+  "label_file_sha256": "1e1fbc4601321aad8d0f8b3784c8134299379f68f6c1f7777565f8ffd57ab6b1",
+  "heldout_period": [
+    "2014-11-01T00:00:00+00:00",
+    "2015-01-31T23:30:00+00:00"
+  ],
+  "label_unit": "time windows, not individual event truth",
+  "final_policy": {
+    "flagged_events": 535,
+    "flagged_event_window_overlaps": 351,
+    "eligible_windows": 5,
+    "windows_with_any_flag": 5
+  },
+  "warning": "Window overlap is a coverage check, not precision/recall; points outside windows are not individually labeled.",
+  "before_revision": {
+    "flagged_events": 628,
+    "flagged_event_window_overlaps": 370,
+    "eligible_windows": 5,
+    "windows_with_any_flag": 5
+  },
+  "after_revision": {
+    "flagged_events": 535,
+    "flagged_event_window_overlaps": 351,
+    "eligible_windows": 5,
+    "windows_with_any_flag": 5
+  }
+}

@@ -90,6 +90,8 @@ uv run reflex builder --sample examples/reflex-builder/conversational/payment-ev
 
 The CLI uses Ollama at `http://localhost:11434` by default. Set `REFLEX_OLLAMA_MODEL` and optionally `REFLEX_OLLAMA_URL`; pass `--model deterministic` for an offline walkthrough. The guide, synthetic payment and news files are in [`examples/reflex-builder/conversational/`](examples/reflex-builder/conversational/README.md). Both profiles use the reusable lens-package builder with training-only candidate selection and a chronological calibration review-rate budget. Review the replay and explicitly approve the saved configuration. It emits review observations only and does not perform external actions.
 
+The same proposal, chronological replay, explicit approval, and new-event scoring flow also supports the existing real-data taxi, office-temperature, and BPI 2017 lenses. See the [real-data Builder walkthrough](examples/reflex-builder/real-data-builder.md) for commands, corrections, measured results, and label limitations.
+
 ## Compare review plans offline
 
 `reflex lab` compares a locked rule, constrained LLM mapping, constrained lens selection, and an explicitly labeled free-form test double on the same held-out synthetic event IDs. The report includes clean, feature-shift, wording-shift, source-mix, and missing-field cases; labels remain evaluator-only until predictions freeze.
