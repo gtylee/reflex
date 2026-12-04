@@ -31,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("workbench-detector-soak", help="measure approved deterministic lens scoring on saved samples")
     sub.add_parser("auto-ontology-demo", help="optional NVIDIA metadata bridge demo with synthetic payments")
     sub.add_parser("ontology", help="profile local sources and author a reviewable semantic ontology")
+    sub.add_parser("stream", help="consume append-only local event files into approved Reactions")
     for name in sorted(CORE_COMMANDS):
         sub.add_parser(name, help="reusable event, SQL Lens, or state operation")
     for name in sorted(EXPERIMENT_COMMANDS):
@@ -81,6 +82,9 @@ def main(argv: list[str] | None = None) -> int:
     if command_args[0] == "ontology":
         from .ontology_cli import main as ontology_main
         return ontology_main(command_args[1:])
+    if command_args[0] == "stream":
+        from .stream_cli import main as stream_main
+        return stream_main(command_args[1:])
     if command_args[0] in CORE_COMMANDS:
         from .core.cli import main as core_main
 
