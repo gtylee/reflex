@@ -1,7 +1,6 @@
 """Synthetic two-topic EventListener acceptance demo using approved Reactions."""
 from __future__ import annotations
 
-from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
@@ -15,8 +14,8 @@ from reflex.contracts.reactions import FunctionRef, ReactionDefinition, Reaction
 from reflex.core.models.events import NativeEvent, ObservationEvent, stable_id
 from reflex.core.storage import EventStore, StateStore
 from reflex.event_listener import EventListener
-from reflex.registry import FunctionRegistry
-from reflex.runtime import ReactionRuntime
+from reflex.registry import FunctionRegistry, FunctionSpec
+from reflex.runtime import ReactionRuntime, TransientReactionError
 
 
 PAYMENT_SAMPLE=Path(__file__).resolve().parents[2]/"examples/reflex-builder/conversational/payment-events.jsonl"
@@ -68,33 +67,28 @@ def _logistics_reaction(training_values:list[float]):
 
 
 def _processor(root:Path,group:str,payment:BuilderSession,payment_reaction,logistics_reaction,
-               payment_registry,logistics_registry):
+               logistics_registry,transient_failed:set[str]):
     folder=root/"consumers"/group;folder.mkdir(parents=True,exist_ok=True)
     events=EventStore(folder/"events.duckdb");state=StateStore(folder/"state.sqlite")
+    payment_registry=payment.function_registry()
+    if group=="reflex-review":
+        function_ref=FunctionRef(function_id=payment.spec.function_ref.rsplit("@",1)[0],
+            version=payment.spec.function_ref.rsplit("@",1)[1],kind="lens")
+        registered=payment_registry.resolve(function_ref)
+        def flaky(event,snapshot):
+            if event.event_id=="topic-payment-001" and event.event_id not in transient_failed:
+                transient_failed.add(event.event_id)
+                raise TransientReactionError("synthetic one-time storage timeout")
+            return registered.function(event,snapshot)
+        replacement=FunctionRegistry()
+        replacement.register(function_ref,flaky,description=registered.description,
+            deterministic=registered.deterministic,provider=registered.provider,
+            provider_version=registered.provider_version)
+        payment_registry=replacement
     pay_runtime=ReactionRuntime(events,state,payment_registry)
     log_runtime=ReactionRuntime(events,state,logistics_registry)
-    def handle(topic:str,event:NativeEvent)->dict[str,Any]:
-        if topic=="payments":reaction,runtime=payment_reaction,pay_runtime
-        elif topic=="logistics":reaction,runtime=logistics_reaction,log_runtime
-        else:raise ValueError(f"unhandled topic {topic}")
-        run_id=stable_id("reflex-run",reaction.reaction_id,reaction.version,event.event_id,"live")
-        reused=state.get("execution","run:"+run_id) is not None
-        run=runtime.process(event,reaction)
-        if run.status!="succeeded":raise RuntimeError("REFLEX Reaction failed: "+"; ".join(run.errors))
-        stored={row.event_id:row for row in events.all_events()}
-        findings=[stored[item] for item in run.emitted_event_ids if item in stored]
-        if not findings:raise RuntimeError("Reaction emitted no persisted observation")
-        finding=findings[0]
-        if topic=="payments":
-            val=finding.payload["value"]
-            review=bool(val["is_anomaly"]);observed=val.get("observed");threshold=val.get("threshold")
-        else:
-            review=bool(finding.payload["review"]);observed=finding.payload.get("observed");threshold=finding.payload.get("threshold")
-        return {"review":review,"observed":observed,"threshold":threshold,"action":"review" if review else "record",
-            "reaction_run_id":run.run_id,"observation_event_id":finding.event_id,
-            "source_event_id":event.event_id,"consumer_group":group,"runtime_reused":reused,
-            "external_action_enabled":False}
-    return events,state,handle
+    return events,state,{(payment_reaction.reaction_id,payment_reaction.version):pay_runtime,
+        (logistics_reaction.reaction_id,logistics_reaction.version):log_runtime}
 
 
 def run(workspace:str|Path|None=None)->dict[str,Any]:
@@ -108,38 +102,52 @@ def run(workspace:str|Path|None=None)->dict[str,Any]:
     payment=BuilderSession.load_approved(approved_path);payment_reaction=payment.reaction();payment_registry=payment.function_registry()
     payments=_payment_events();logistics=_logistics_events()
     logistics_reaction,logistics_registry,logistics_policy=_logistics_reaction([0,1,2,3,4,5,6,7,8,9,10])
+    payment_config=root/"payment-reaction-approval.json"
+    payment_config.write_text(json.dumps({"approved":True,"review_only":True,"external_actions":False,
+        "approved_by":"synthetic-reviewer","reaction":payment_reaction.model_dump(mode="json"),
+        "builder_config_sha256":sha256(approved_path.read_bytes()).hexdigest()},indent=2)+"\n")
+    logistics_config=root/"logistics-reaction-approval.json"
+    logistics_config.write_text(json.dumps({"approved":True,"review_only":True,"external_actions":False,
+        "approved_by":"synthetic-reviewer","reaction":logistics_reaction.model_dump(mode="json"),
+        "policy":logistics_policy},indent=2)+"\n")
     broker=EventListener(root/"topics.sqlite")
     broker.subscribe("reflex-review",["payments","logistics"])
     broker.subscribe("payment-audit",["payments"])
     broker.subscribe("logistics-audit",["logistics"])
+    for group in ("reflex-review","payment-audit"):
+        broker.bind_approved_reaction(group,"payments","payment.review",payment_config,approved_by="synthetic-reviewer")
+    for group in ("reflex-review","logistics-audit"):
+        broker.bind_approved_reaction(group,"logistics","logistics.shipment",logistics_config,approved_by="synthetic-reviewer")
     groups={"reflex-review":["payments","logistics"],"payment-audit":["payments"],"logistics-audit":["logistics"]}
-    handles={}
+    handles={};transient_failed:set[str]=set();retry_evidence={}
     for group in groups:
-        handles[group]=_processor(root,group,payment,payment_reaction,logistics_reaction,payment_registry,logistics_registry)
+        handles[group]=_processor(root,group,payment,payment_reaction,logistics_reaction,logistics_registry,transient_failed)
     heldback={"payments":payments,"logistics":logistics};publish_batches=[];poll_batches={group:[] for group in groups}
     for start in range(0,12,4):
         published=[]
         for topic in ("payments","logistics"):
             for event in heldback[topic][start:start+4]:published.append(broker.publish(topic,event))
         publish_batches.append(published)
-        if start==0:
-            # Demonstrate a transient consumer failure before any cursor advancement.
-            before=broker.status("reflex-review")
-            failed=broker.poll("reflex-review",lambda _topic,_event:(_ for _ in ()).throw(RuntimeError("simulated temporary listener failure")),limit=20)
-            after=broker.status("reflex-review")
-            retry_evidence={"poll_error":failed["last_error"],"offsets_unchanged":before==after}
         for group in groups:
-            poll_batches[group].append(broker.poll(group,handles[group][2],limit=20))
+            poll_batches[group].append(broker.poll(group,handles[group][2],limit=20,max_attempts=3))
+        if start==0:
+            first=poll_batches["reflex-review"][-1]
+            offsets={row["topic"]:row["sequence"] for row in first["offsets"]}
+            retry_evidence={"first_error":first["errors"][0] if first["errors"] else None,
+                "processed_despite_payment_failure":first["processed"],
+                "payment_offset_held":offsets.get("payments")==0,
+                "logistics_offset_advanced":offsets.get("logistics",0)>0,
+                "other_topics_continued":first["processed"]>0}
         if start==0:
             # Close and recreate each process's event/state stores and broker handle.
             for events,state,_ in handles.values():events.close();state.close()
             broker=EventListener(root/"topics.sqlite")
-            handles={group:_processor(root,group,payment,payment_reaction,logistics_reaction,payment_registry,logistics_registry)
+            handles={group:_processor(root,group,payment,payment_reaction,logistics_reaction,logistics_registry,transient_failed)
                 for group in groups}
     duplicate_publish=broker.publish("payments",payments[0])
     # Duplicate publication is suppressed at topic-log ingress; independent groups retain their own offsets.
     for group in groups:
-        poll_batches[group].append(broker.poll(group,handles[group][2],limit=20))
+        poll_batches[group].append(broker.poll(group,handles[group][2],limit=20,max_attempts=3))
     # Independent batch decisions use approved deterministic scoring without topic or offset state.
     baseline={"payments":{event.event_id:payment.score_new(event.model_dump(mode="json"))["is_anomaly"] for event in payments},
         "logistics":{event.event_id:float(event.attributes["delay_hours"])>logistics_policy["threshold"] for event in logistics}}
@@ -154,15 +162,18 @@ def run(workspace:str|Path|None=None)->dict[str,Any]:
         "subscriptions":groups,"published_batches":[{"payments":4,"logistics":4} for _ in range(3)],
         "transient_failure_retry":retry_evidence,"runtime_restart_after_batch":1,
         "duplicate_publish":duplicate_publish,"primary_processed":len(primary),
+        "primary_decisions":decisions["reflex-review"],
         "primary_batch_baseline_match":batch_match,"payment_audit_processed":len(independent_payment),
         "payment_audit_baseline_match":independent_match,
         "logistics_audit_processed":len(decisions["logistics-audit"]),
+        "bindings":{group:[binding.model_dump(mode="json") for binding in broker.bindings(group)] for group in groups},
+        "quarantine":broker.quarantined(),
         "reaction_versions":{"payment":payment_reaction.version,"logistics":logistics_reaction.version},
         "logistics_policy":logistics_policy,"review_counts":{
             group:sum(bool(item["result"]["review"]) for item in rows) for group,rows in decisions.items()},
         "evidence_ledgers":{group:str(root/"consumers"/group/"events.duckdb") for group in groups},
         "topic_store":str(root/"topics.sqlite"),
-        "limitations":"Synthetic local SQLite topic log. It demonstrates routing, independent group offsets, durable retry, and deterministic review Reactions; it is not a Kafka broker, multi-host service, or production throughput result."}
+        "limitations":"Synthetic local SQLite topic log. It demonstrates approved typed routing, independent group offsets, bounded transient retry, crash recovery, and deterministic review Reactions; it is not a Kafka broker, multi-host service, or production throughput result."}
     report_path=root/"listener-report.json";report["report"]=str(report_path)
     report_path.write_text(json.dumps(report,indent=2,default=str)+"\n",encoding="utf-8")
     for events,state,_ in handles.values():events.close();state.close()

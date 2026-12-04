@@ -1,34 +1,107 @@
 # REFLEX local topic listener
 
-`EventListener` provides named topics, publication deduplication, topic subscriptions, and durable per-consumer-group offsets on a local SQLite event log. Each message is a normalized `NativeEvent`; the subscribed handler routes it to an approved deterministic Reaction and records the resulting observations in the existing REFLEX EventStore and StateStore.
+`EventListener` is a durable, single-host topic adapter for sending normalized
+`NativeEvent` records through explicitly approved, deterministic REFLEX
+Reactions. It uses SQLite for the topic log, group offsets, approval bindings,
+failure counts, quarantine, and poller leases. It does not implement the Kafka
+protocol or provide a distributed broker.
 
-Run the offline demonstration:
+## Run the two-topic demonstration
+
+Activate the project environment first so `python` uses REFLEX and its
+dependencies:
 
 ```sh
+source .venv/bin/activate
 python -m reflex listener demo --workspace /tmp/reflex-listener
 ```
 
-The synthetic demo publishes 12 payment and 12 logistics events in three held-back batches. The `reflex-review` consumer group subscribes to both topics. Independent `payment-audit` and `logistics-audit` groups subscribe only to their selected topic and keep separate offsets and evidence ledgers. The demo induces one handler failure, verifies the cursor did not advance, recreates the listener and runtime stores, retries successfully, republishes one duplicate event, and compares primary and payment-audit decisions with a separate batch scoring pass.
+The demo stages 12 synthetic payment and 12 synthetic logistics events in
+three batches. The `reflex-review` group consumes both topics; two independent
+audit groups consume one topic each. One payment delivery gets a synthetic
+transient failure: its payment cursor stays put while logistics advances. The
+next poll retries it, then the demo closes and recreates listener/runtime
+handles, republishes a duplicate payment, and compares decisions with separate
+deterministic batch scoring.
 
-The JSON report at `run-<id>/listener-report.json` records the actual topics, consumer subscriptions and offsets, duplicate publication count, retry/restart observations, deterministic review counts, Reaction versions, and evidence-ledger paths. The demo makes zero runtime model calls and has no external action integration.
+The generated `run-<id>/listener-report.json` records poll counters, offsets,
+bindings, retry evidence, duplicate publication, review totals, and batch
+comparison. Expected totals are 24 primary decisions, 12 payment-audit
+decisions, and 12 logistics-audit decisions; all should match the independent
+baseline. The run makes zero model calls during scoring and has no external
+actions. These synthetic counts establish adapter behavior, not detector
+accuracy or production readiness.
 
-## Python interface
+## Bind an approved Reaction
+
+Create a JSON config through the normal Builder or another review flow. Its
+shape must include `approved: true`, `review_only: true`,
+`external_actions: false`, and a typed `reaction` object. Then subscribe and
+persist the explicit group/topic/event-type binding:
 
 ```python
 from reflex.event_listener import EventListener
 
 listener = EventListener("work/topics.sqlite")
-listener.subscribe("review-process", ["payments", "logistics"])
-listener.publish("payments", normalized_payment_event)
-
-def handle(topic, event):
-    # Route by topic/type to a previously approved deterministic Reaction.
-    # Return the JSON-serializable decision and evidence identifiers.
-    return {"event_id": event.event_id, "topic": topic, "review": False}
-
-result = listener.poll("review-process", handle, limit=100)
+listener.subscribe("payment-review", ["payments"])
+binding = listener.bind_approved_reaction(
+    "payment-review", "payments", "payment.review",
+    "work/approved-reaction.json", approved_by="reviewer@example.test",
+)
 ```
 
-A message is unique by `(topic, event_id)`. Republishing identical content increments the duplicate-publish count without adding another log record; reusing the ID with different content raises an error. Each group advances a separate offset only after its handler succeeds and its decision is stored. Handler failure leaves the failed record available for retry. Because REFLEX evidence stores and the topic database are separate stores, a crash between a successful Reaction write and the topic checkpoint may call the handler again; use stable Reaction run IDs and idempotent handlers.
+Approval stores the Reaction definition, config file SHA-256, approver, and an
+approval digest. At delivery, REFLEX verifies the file and digest again and
+requires a host-supplied `ReactionRuntime` registered under the exact
+`(reaction_id, version)`. The runtime's `FunctionRegistry` remains the code
+allowlist; the topic message cannot supply executable code. A changed or
+missing config, missing runtime, unapproved event type, or action permission
+fails closed into reviewer quarantine.
 
-This is Kafka-like routing for local experiments, not Kafka: there are no partitions, broker protocol, consumer leases, distributed group rebalancing, or cross-host guarantees. Run one poller per consumer group. The example's generated data and decisions demonstrate integration and replay consistency, not domain accuracy, production throughput, or a real-world human review process. Keep integrations review-only; external writes and unrestricted actions are not provided.
+```python
+from reflex.event_listener import EventListener
+from reflex.runtime import ReactionRuntime
+
+listener = EventListener("work/topics.sqlite")
+runtime = ReactionRuntime(event_store, state_store, approved_function_registry)
+result = listener.poll(
+    "payment-review",
+    {("payment.review", "v1"): runtime},
+    limit=100,
+    max_attempts=3,
+)
+```
+
+Replace the example Reaction ID and version with the approved values. Poll
+returns counts for records examined, attempted, processed, quarantined,
+deferred after a topic failure, retries, and recovered saved runs.
+
+## Delivery and recovery semantics
+
+- Event IDs are globally unique, matching REFLEX run/ledger identity. The same
+  ID and content on the same topic is a suppressed duplicate; changed content
+  or publishing that ID on another topic is rejected. Topic sequence and topic
+  name remain in decision and observation provenance.
+- A decision and its topic offset are committed together in SQLite, after the
+  Reaction has durably written its run/evidence to the REFLEX stores. If the
+  process stops between those writes, retry uses the deterministic Reaction
+  run ID and reuses its completed run before committing one listener decision.
+- Only `TransientReactionError` raised by an allowlisted Reaction function is
+  retried. Attempt counts persist across polls. A transient failure blocks
+  later records on that topic for the current poll, while other subscribed
+  topics may advance. Generic exceptions, invalid configuration, and failed
+  contracts are terminal. Terminal failures, or transient failures at the
+  configured attempt limit, create a durable quarantine entry before advancing
+  that topic cursor. Reviewers can inspect and resolve quarantine records.
+- A SQLite lease allows one live poller per consumer group. A heartbeat extends
+  the lease; process death leaves it until expiry. A replacement poller must
+  wait for expiry. Commits verify lease ownership. This is single-host
+  coordination, not cross-machine fencing.
+- Observation lookup uses the emitted event IDs from the Reaction run, avoiding
+  a full ledger scan for each message.
+
+The listener is a local acceptance/demo adapter. It does not prove distributed
+exactly-once effects, high availability, broker-grade ordering, production
+throughput, identity-provider integration, or real-world review quality. Keep
+consumers review-only; external writes and unrestricted actions are not
+provided.

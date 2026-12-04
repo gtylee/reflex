@@ -24,6 +24,10 @@ from .registry import FunctionRegistry, FunctionSpec, ReactionFunction
 ActionFunction = Callable[..., dict[str, Any] | None]
 
 
+class TransientReactionError(RuntimeError):
+    """Raised by an allowlisted function when a bounded process retry is safe."""
+
+
 @dataclass(frozen=True)
 class ActionFunctionSpec:
     function_id: str
@@ -228,6 +232,7 @@ class ReactionRun(FrozenModel):
     nodes_executed: int = 0
     function_versions: tuple[str, ...] = ()
     errors: tuple[str, ...] = ()
+    failure_kind: Literal["none", "transient", "terminal"] = "none"
     replay: bool = False
     skip_reason: str | None = None
     state_snapshot: dict[str, Any] = Field(default_factory=dict)
@@ -269,7 +274,8 @@ class ReactionRuntime:
         return ReactionDefinition.model_validate(record)
 
     def process(self, event: Event, definition: ReactionDefinition, *, replay: bool = False,
-                state_snapshot: dict[str, Any] | None = None) -> ReactionRun:
+                state_snapshot: dict[str, Any] | None = None,
+                retry_failed: bool = False) -> ReactionRun:
         """Match one input, validate its scope, run registered nodes, and save outputs.
 
         A replay records the same computation but asks the action executor to skip
@@ -287,8 +293,12 @@ class ReactionRuntime:
                            "replay" if replay else "live")
         run_key = f"run:{run_id}"
         saved = self.state.get("execution", run_key)
-        if saved and saved.get("status") in {"succeeded", "failed", "budget_exceeded"}:
+        if saved and saved.get("status") in {"succeeded", "budget_exceeded"}:
             return ReactionRun.model_validate(saved)
+        if saved and saved.get("status") == "failed":
+            prior_run = ReactionRun.model_validate(saved)
+            if not (retry_failed and prior_run.failure_kind == "transient" and not prior_run.emitted_event_ids):
+                return prior_run
 
         # Resolve even downstream dependencies before a node can write state or request an action.
         # A missing library can be loaded and the same trigger submitted again.
@@ -323,6 +333,8 @@ class ReactionRuntime:
         visited: set[tuple[str, str]] = set()
         emitted: dict[str, Event] = {}
         errors: list[str] = []
+        transient_failure = False
+        terminal_failure = False
         versions: set[str] = set()
         function_state_snapshots: dict[str, dict[str, Any]] = {}
         executed = 0
@@ -335,6 +347,7 @@ class ReactionRuntime:
             queue.clear()
 
         def condition_matches(ref: str | None, item: Event, invocation: str) -> bool:
+            nonlocal terminal_failure
             if ref is None:
                 return True
             versions.add(ref)
@@ -343,6 +356,7 @@ class ReactionRuntime:
                 return bool(bound[ref].function(item, snapshot))
             except Exception as error:
                 errors.append(f"condition {ref} on {item.event_id}: {error}")
+                terminal_failure = True
                 return False
 
         def invocation_snapshot(invocation: str) -> dict[str, Any]:
@@ -373,25 +387,33 @@ class ReactionRuntime:
             if node.input_schema_refs:
                 if current.schema_ref not in node.input_schema_refs:
                     errors.append(f"node {node.node_id}: input schema {current.schema_ref!r} is not declared")
+                    terminal_failure = True
                     continue
                 try:
                     self.schemas.validate(current.schema_ref, dict(current.payload))
                 except (KeyError, ValueError) as error:
                     errors.append(f"node {node.node_id}: input contract failed: {error}")
+                    terminal_failure = True
                     continue
             invocation = f"function:{spec.ref.ref}:{node.node_id}:{current.event_id}"
             snapshot = invocation_snapshot(invocation)
             if any(not self._state_requirement(requirement, snapshot) for requirement in node.state_requirements):
                 errors.append(f"node {node.node_id}: missing state requirement")
+                terminal_failure = True
                 continue
             function_outputs: list[Event] = []
             for attempt in range(definition.max_retries + 1):
                 try:
                     function_outputs = list(spec.function(current, deepcopy(snapshot)))
                     break
-                except Exception as error:
+                except TransientReactionError as error:
                     if attempt == definition.max_retries:
-                        errors.append(f"node {node.node_id} ({spec.ref.ref}): {error}")
+                        transient_failure = True
+                        errors.append(f"node {node.node_id} ({spec.ref.ref}) transient: {error}")
+                except Exception as error:
+                    terminal_failure = True
+                    errors.append(f"node {node.node_id} ({spec.ref.ref}) terminal: {error}")
+                    break
 
             executed += 1
             for produced in function_outputs:
@@ -400,21 +422,25 @@ class ReactionRuntime:
                     break
                 if not isinstance(produced, Event):
                     errors.append(f"node {node.node_id}: returned a non-Event output")
+                    terminal_failure = True
                     continue
                 if node.output_schema_refs and produced.schema_ref not in node.output_schema_refs:
                     errors.append(f"node {node.node_id}: output schema {produced.schema_ref!r} is not declared")
+                    terminal_failure = True
                     continue
                 if produced.schema_ref:
                     try:
                         self.schemas.validate(produced.schema_ref, dict(produced.payload))
                     except (KeyError, ValueError) as error:
                         errors.append(f"node {node.node_id}: output contract failed: {error}")
+                        terminal_failure = True
                         continue
                 produced = self._attach_lineage(produced, current, definition, node, spec.ref.ref)
                 try:
                     self.event_store.add_events([produced])
                 except ValueError as error:
                     errors.append(f"node {node.node_id}: {error}")
+                    terminal_failure = True
                     continue
                 emitted[produced.event_id] = produced
                 downstream_events = [produced]
@@ -473,10 +499,13 @@ class ReactionRuntime:
         function_snapshots_hash = sha256(json.dumps(
             function_state_snapshots, sort_keys=True, separators=(",", ":"), default=str
         ).encode()).hexdigest()
+        failure_kind = ("none" if not errors else "transient" if transient_failure and not terminal_failure
+                        and not emitted else "terminal")
         result = ReactionRun(
             run_id=run_id, reaction_id=definition.reaction_id, reaction_version=definition.version,
             trigger_event_id=event.event_id, status=status, emitted_event_ids=tuple(emitted),
             nodes_executed=executed, function_versions=tuple(sorted(versions)), errors=tuple(errors),
+            failure_kind=failure_kind,
             replay=replay, state_snapshot=pinned_state, state_snapshot_source=snapshot_source,
             state_snapshot_hash=state_hash, function_state_snapshots=function_state_snapshots,
             function_state_snapshots_hash=function_snapshots_hash,
@@ -554,6 +583,8 @@ class ReactionRuntime:
         provenance = dict(output.provenance)
         provenance.update({"reaction": f"{definition.reaction_id}@{definition.version}",
                            "node": node.node_id, "function": function_ref})
+        if "reflex_topic_listener" in parent.provenance:
+            provenance["reflex_topic_listener"] = parent.provenance["reflex_topic_listener"]
         return output.model_copy(update={
             "parent_event_ids": output.parent_event_ids or (parent.event_id,),
             "correlation_id": output.correlation_id or parent.correlation_id or parent.event_id,
@@ -579,4 +610,5 @@ class ReactionRuntime:
         return result
 
 
-__all__ = ["FunctionRegistry", "FunctionSpec", "ActionExecutor", "ReactionRun", "ReactionRuntime"]
+__all__ = ["FunctionRegistry", "FunctionSpec", "ActionExecutor", "ReactionRun", "ReactionRuntime",
+           "TransientReactionError"]
