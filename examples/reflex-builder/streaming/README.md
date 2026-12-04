@@ -12,6 +12,16 @@ uv run reflex stream demo --workspace /tmp/reflex-stream-demo
 
 The demo builds and explicitly approves an offline synthetic payment Reaction, then releases a held-back 14-event stream in three batches of four plus late and repaired records. It also retries an unchanged poll, repeats one event ID, pauses on an incomplete final line, and stages a physical schema change for review. It compares all 14 scored unique events with a separate batch scoring pass using the same approved lens. The report is written to `demo-report.json` in the chosen workspace. This is a correctness demonstration on synthetic inputs, not an operational performance or accuracy claim.
 
+## Unfamiliar logistics source: ontology to incremental intake
+
+This acceptance path exercises the ontology authoring contracts with shipment and carrier CSVs that are not a built-in profile. It presents the goal “Review shipments with unusually large delivery delays and show their carrier service context.” The profile has no unit evidence for `delay_amount`, and reports a `shipments.carrier_code` → `carriers.carrier_code` many-to-one overlap hypothesis. A scripted offline authoring test double first asks whether the amount is hours or days and whether the join means many shipments per carrier; the candidate is rejected until the supplied plain-English clarification is present. It then validates a typed mapping and stages the generic deterministic signal Reaction for explicit approval.
+
+```sh
+uv run reflex ontology stream-demo --workspace /tmp/reflex-logistics-demo
+```
+
+The test double makes two simulated authoring calls and zero real LLM/API calls. The command keeps evaluator labels in a separate file excluded from profiling and authoring, releases 24 held-back feature events in three batches, restarts the Reaction runtime between batches, retries a duplicate, scores a late arrival, compares stream decisions to an independent batch run, and stages a compatible calibration revision while the approved v1 stays pinned to the running stream. It appends a breaking field to demonstrate a schema-review pause. `acceptance-report.json` records the profile evidence, clarification, mappings, approval digest, confusion counts, versions, and paths. Metrics are synthetic acceptance evidence, not a logistics benchmark or human pilot.
+
 ## Attach a source to an approved Workbench agent
 
 Each nonblank complete line must be one normalized event JSON object. The first complete event establishes the candidate physical schema. For example:

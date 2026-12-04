@@ -583,6 +583,8 @@ def main(argv: list[str] | None = None) -> int:
     lifecycle_status.add_argument("--dataset-id", default="default")
     lifecycle_demo = lifecycle_sub.add_parser("demo", help="run a synthetic schema-evolution lifecycle using a labeled test double")
     lifecycle_demo.add_argument("--workspace", default="/tmp/reflex-ontology-lifecycle-demo")
+    stream_demo = sub.add_parser("stream-demo", help="run ontology authoring through the durable event intake on synthetic logistics data")
+    stream_demo.add_argument("--workspace", help="output directory (defaults to a new temporary directory)")
     prep.add_argument("--sample-limit", type=int, default=5000)
     prep.add_argument("--signal-entity", required=True)
     prep.add_argument("--signal-semantic", default="auto", help="semantic field; auto uses a uniquely profiled measure")
@@ -630,6 +632,26 @@ def main(argv: list[str] | None = None) -> int:
                     result = manager.approve(args.candidate_id)
                 else:
                     result = manager.status()
+        elif args.command == "stream-demo":
+            from reflex.ontology_stream_demo import run as run_stream_demo
+            full = run_stream_demo(args.workspace)
+            result = {"status": full["status"], "workspace": full["workspace"],
+                "goal": full["goal"], "authoring_provider": full["provider"],
+                "clarification_questions": full["clarification_exchange"]["questions"],
+                "human_clarification": full["clarification_exchange"]["human_clarification"],
+                "profile_evidence": full["profile_evidence"], "semantic_mapping": full["semantic_mapping"],
+                "approval": full["approval"], "training_split": full["training_split"],
+                "approved_threshold": full["approved_policy"]["threshold"],
+                "heldback_rows": full["heldback_events"], "released_batches": full["released_batch_counts"],
+                "runtime_restarted_after_batch": full["runtime_restarted_after_batch"],
+                "batch_decisions_match": full["batch_decisions_match"], "label_metrics": full["label_metrics"],
+                "duplicate_count": full["duplicate_retry"]["duplicates"], "late_arrivals": full["late_arrival_count"],
+                "schema_change_status": full["schema_change_review"]["status"],
+                "compatible_revision_status": full["revision_v2"]["status"],
+                "serving_version_during_revision": full["serving_version_during_revision"],
+                "runtime_model_calls": full["runtime_model_calls"],
+                "external_actions": full["external_actions"], "report": full["artifacts"]["report"],
+                "limitations": full["limitations"]}
         elif args.command == "approve":
             result = approve(args.workspace)
         else:
