@@ -32,11 +32,24 @@ baseline. The run makes zero model calls during scoring and has no external
 actions. These synthetic counts establish adapter behavior, not detector
 accuracy or production readiness.
 
+To exercise the append-only file adapter as well as the topic listener:
+
+```sh
+python -m reflex listener stream-demo --workspace /tmp/reflex-listener-stream
+```
+
+This releases three synthetic payment batches through `AppendOnlyJsonlSource`,
+the durable source checkpoint, and an approved topic Reaction. It injects one
+transient delivery failure, restarts the listener/runtime handles, retries the
+same source row, and compares all decisions against the approved batch scorer.
+The report is `stream-<id>/append-only-listener-report.json`.
+
 ## Bind an approved Reaction
 
 Create a JSON config through the normal Builder or another review flow. Its
 shape must include `approved: true`, `review_only: true`,
-`external_actions: false`, and a typed `reaction` object. Then subscribe and
+`external_actions: false`, `runtime_artifact_sha256` from the registered
+allowlisted runtime, and a typed `reaction` object. Then subscribe and
 persist the explicit group/topic/event-type binding:
 
 ```python
@@ -94,9 +107,24 @@ deferred after a topic failure, retries, and recovered saved runs.
   configured attempt limit, create a durable quarantine entry before advancing
   that topic cursor. Reviewers can inspect and resolve quarantine records.
 - A SQLite lease allows one live poller per consumer group. A heartbeat extends
-  the lease; process death leaves it until expiry. A replacement poller must
-  wait for expiry. Commits verify lease ownership. This is single-host
-  coordination, not cross-machine fencing.
+  the lease record; an OS advisory lock is the actual local ownership fence.
+  Process death releases the kernel lock immediately. Commits also verify the
+  owner token. This is single-host coordination, not cross-machine fencing.
+- The approved config pins `runtime_artifact_sha256` in addition to its own
+  exact-byte SHA-256. Registered functions supply an artifact digest covering
+  their implementation and fitted parameters; the Builder digest includes its
+  scorer implementation and serialized fitted lens package. A matching
+  Reaction name/version with a different executable digest pauses delivery.
+- Missing config/runtime dependencies, changed config, or an executable
+  mismatch pause that topic without advancing the offset or quarantining its
+  events. Invalid normalized events and exhausted deterministic Reaction
+  failures are recorded in reviewer quarantine. Operational errors can be
+  retried after the dependency or approval is restored.
+- Databases created by the original `409c6fb` listener are migrated in place.
+  Legacy decision rows are preserved with a null `binding_digest` and labeled
+  `legacy_unverified`; if a cursor would replay one, REFLEX pauses because its
+  original callback cannot be attributed to a newly approved Reaction. Legacy
+  event-ID collisions across topics also pause; no lineage is inferred.
 - Observation lookup uses the emitted event IDs from the Reaction run, avoiding
   a full ledger scan for each message.
 

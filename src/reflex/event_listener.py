@@ -10,6 +10,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import fcntl
 from pathlib import Path
 import re
 import sqlite3
@@ -44,6 +45,7 @@ class ApprovedReactionBinding(FrozenModel):
     reaction: ReactionDefinition
     config_path: str
     config_sha256: str
+    runtime_artifact_sha256: str | None
     approval_digest: str
     approved_by: str
     approved_at: datetime
@@ -51,6 +53,10 @@ class ApprovedReactionBinding(FrozenModel):
 
 class ConsumerGroupBusyError(RuntimeError):
     """Another live process currently owns this consumer group's lease."""
+
+
+class ListenerPausedError(RuntimeError):
+    """An operational dependency is unavailable; the source cursor stays put."""
 
 
 class EventListener:
@@ -80,7 +86,8 @@ class EventListener:
                 CREATE TABLE IF NOT EXISTS approved_bindings(
                     consumer_group TEXT NOT NULL,topic TEXT NOT NULL,event_type TEXT NOT NULL,
                     reaction_id TEXT NOT NULL,reaction_version TEXT NOT NULL,reaction_json TEXT NOT NULL,
-                    config_path TEXT NOT NULL,config_sha256 TEXT NOT NULL,approval_digest TEXT NOT NULL,
+                    config_path TEXT NOT NULL,config_sha256 TEXT NOT NULL,runtime_artifact_sha256 TEXT,
+                    approval_digest TEXT NOT NULL,
                     approved_by TEXT NOT NULL,approved_at TEXT NOT NULL,
                     PRIMARY KEY(consumer_group,topic,event_type));
                 CREATE TABLE IF NOT EXISTS consumer_decisions(
@@ -102,8 +109,16 @@ class EventListener:
                     consumer_group TEXT PRIMARY KEY,owner_token TEXT NOT NULL,lease_until REAL NOT NULL,
                     heartbeat_at TEXT NOT NULL);
             """)
-            # Upgrade databases created by the first topic-listener revision.
-            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS topic_events_global_id ON topic_events(event_id)")
+            # Keep legacy topic records intact. Old databases may contain the
+            # same event ID on multiple topics, so identity conflicts must be
+            # detected at use time instead of deleting or guessing lineage.
+            db.execute("CREATE INDEX IF NOT EXISTS topic_events_global_id_lookup ON topic_events(event_id)")
+            decision_columns={row[1] for row in db.execute("PRAGMA table_info(consumer_decisions)")}
+            if "binding_digest" not in decision_columns:
+                db.execute("ALTER TABLE consumer_decisions ADD COLUMN binding_digest TEXT")
+            binding_columns={row[1] for row in db.execute("PRAGMA table_info(approved_bindings)")}
+            if "runtime_artifact_sha256" not in binding_columns:
+                db.execute("ALTER TABLE approved_bindings ADD COLUMN runtime_artifact_sha256 TEXT")
 
     def connect(self)->sqlite3.Connection:
         db=sqlite3.connect(self.path,timeout=20,isolation_level=None)
@@ -117,7 +132,10 @@ class EventListener:
         with closing(self.connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                prior=db.execute("SELECT sequence,topic,payload_sha256 FROM topic_events WHERE event_id=?",(event.event_id,)).fetchone()
+                matches=db.execute("SELECT sequence,topic,payload_sha256 FROM topic_events WHERE event_id=? ORDER BY sequence",(event.event_id,)).fetchall()
+                if len(matches)>1:
+                    raise ValueError(f"legacy event ID {event.event_id!r} is ambiguous across topics; preserve and review its lineage")
+                prior=matches[0] if matches else None
                 if prior:
                     if prior["topic"]!=topic:
                         raise ValueError(f"global event ID {event.event_id!r} is already assigned to topic {prior['topic']!r}")
@@ -169,16 +187,22 @@ class EventListener:
         if config.get("approved") is not True or config.get("review_only") is not True or config.get("external_actions") is not False:
             raise PermissionError("reaction binding requires an explicitly approved review-only config with external actions disabled")
         reaction=ReactionDefinition.model_validate(config.get("reaction"))
+        artifact_digest=config.get("runtime_artifact_sha256")
+        if not isinstance(artifact_digest,str) or len(artifact_digest)!=64:
+            raise ValueError("approved Reaction config must pin runtime_artifact_sha256")
+        try:int(artifact_digest,16)
+        except ValueError as error:raise ValueError("runtime_artifact_sha256 must be a SHA-256 hex digest") from error
         if not any(ReactionRuntime._matches((pattern,),event_type) for pattern in reaction.subscriptions):
             raise ValueError("approved Reaction does not subscribe to the bound event type")
         if reaction.permissions:raise PermissionError("topic listener does not bind Reactions with action permissions")
         approved_at=datetime.now(timezone.utc)
         fields={"consumer_group":group,"topic":topic,"event_type":event_type,
             "reaction_id":reaction.reaction_id,"reaction_version":reaction.version,
-            "config_sha256":digest,"approved_by":approved_by.strip()}
+            "config_sha256":digest,"runtime_artifact_sha256":artifact_digest,"approved_by":approved_by.strip()}
         approval_digest=sha256(_json(fields).encode()).hexdigest()
         binding=ApprovedReactionBinding(consumer_group=group,topic=topic,event_type=event_type,
             reaction=reaction,config_path=str(path),config_sha256=digest,
+            runtime_artifact_sha256=artifact_digest,
             approval_digest=approval_digest,approved_by=approved_by.strip(),approved_at=approved_at)
         with closing(self.connect()) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -188,8 +212,8 @@ class EventListener:
                 prior=db.execute("SELECT approval_digest FROM approved_bindings WHERE consumer_group=? AND topic=? AND event_type=?",(group,topic,event_type)).fetchone()
                 if prior and prior["approval_digest"]!=approval_digest:
                     raise ValueError("a different Reaction is already bound; use a new consumer group for a separately approved version")
-                db.execute("INSERT OR IGNORE INTO approved_bindings VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                    (group,topic,event_type,reaction.reaction_id,reaction.version,_json(reaction),str(path),digest,approval_digest,approved_by.strip(),approved_at.isoformat()))
+                db.execute("INSERT OR IGNORE INTO approved_bindings(consumer_group,topic,event_type,reaction_id,reaction_version,reaction_json,config_path,config_sha256,runtime_artifact_sha256,approval_digest,approved_by,approved_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (group,topic,event_type,reaction.reaction_id,reaction.version,_json(reaction),str(path),digest,artifact_digest,approval_digest,approved_by.strip(),approved_at.isoformat()))
                 db.execute("COMMIT")
             except BaseException:
                 if db.in_transaction:db.execute("ROLLBACK")
@@ -201,23 +225,31 @@ class EventListener:
             rows=db.execute("SELECT * FROM approved_bindings WHERE consumer_group=? ORDER BY topic,event_type",(consumer_group,)).fetchall()
         return [ApprovedReactionBinding(consumer_group=row["consumer_group"],topic=row["topic"],event_type=row["event_type"],
             reaction=ReactionDefinition.model_validate_json(row["reaction_json"]),config_path=row["config_path"],
-            config_sha256=row["config_sha256"],approval_digest=row["approval_digest"],approved_by=row["approved_by"],
+            config_sha256=row["config_sha256"],runtime_artifact_sha256=row["runtime_artifact_sha256"],
+            approval_digest=row["approval_digest"],approved_by=row["approved_by"],
             approved_at=datetime.fromisoformat(row["approved_at"])) for row in rows]
 
     @contextmanager
     def _lease(self,group:str,lease_seconds:float)->Iterator[str]:
         if not .1<=lease_seconds<=3600:raise ValueError("lease_seconds must be between 0.1 and 3600")
         token=uuid4().hex;now=time.time()
+        lock_name=sha256(group.encode()).hexdigest()[:24]
+        lock_path=self.path.with_name(self.path.name+f".group-{lock_name}.lock")
+        lock_file=lock_path.open("a+")
+        try:
+            fcntl.flock(lock_file.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            lock_file.close()
+            raise ConsumerGroupBusyError(f"consumer group {group!r} already has a live poller") from error
         with closing(self.connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                row=db.execute("SELECT owner_token,lease_until FROM consumer_leases WHERE consumer_group=?",(group,)).fetchone()
-                if row and row["lease_until"]>now:raise ConsumerGroupBusyError(f"consumer group {group!r} already has a live poller")
                 db.execute("INSERT INTO consumer_leases VALUES(?,?,?,?) ON CONFLICT(consumer_group) DO UPDATE SET owner_token=excluded.owner_token,lease_until=excluded.lease_until,heartbeat_at=excluded.heartbeat_at",
                     (group,token,now+lease_seconds,datetime.now(timezone.utc).isoformat()))
                 db.execute("COMMIT")
             except BaseException:
                 if db.in_transaction:db.execute("ROLLBACK")
+                fcntl.flock(lock_file.fileno(),fcntl.LOCK_UN);lock_file.close()
                 raise
         stop=Event();lost=Event()
         def beat():
@@ -234,6 +266,7 @@ class EventListener:
         finally:
             stop.set();thread.join(timeout=max(.1,lease_seconds))
             with closing(self.connect()) as db:db.execute("DELETE FROM consumer_leases WHERE consumer_group=? AND owner_token=?",(group,token))
+            fcntl.flock(lock_file.fileno(),fcntl.LOCK_UN);lock_file.close()
 
     def poll(self,consumer_group:str,runtimes:Mapping[tuple[str,str],ReactionRuntime],*,limit:int=100,
              max_attempts:int=3,lease_seconds:float=30)->dict[str,Any]:
@@ -262,28 +295,63 @@ class EventListener:
                 topic=row["topic"]
                 if topic in blocked_topics:deferred+=1;continue
                 attempted+=1
-                event=NativeEvent.model_validate_json(row["payload_json"])
+                if self._event_identity_is_ambiguous(row["event_id"]):
+                    errors.append({"topic":topic,"event_id":row["event_id"],"failure_kind":"operational_pause",
+                        "error":"legacy event ID exists on multiple topics; source lineage is ambiguous"})
+                    blocked_topics.add(topic)
+                    continue
+                try:event=NativeEvent.model_validate_json(row["payload_json"])
+                except Exception as error:
+                    reason=f"invalid normalized event at topic sequence {row['sequence']}: {error}"
+                    self._commit_quarantine(group,row,"terminal",reason,1,lease_token)
+                    quarantined+=1
+                    continue
+                if event.event_id!=row["event_id"]:
+                    reason=f"topic record ID {row['event_id']!r} differs from normalized payload ID {event.event_id!r}"
+                    self._commit_quarantine(group,row,"terminal",reason,1,lease_token)
+                    quarantined+=1
+                    continue
                 binding=None;terminal_reason=None;failure_kind="terminal";run:ReactionRun|None=None
+                paused_reason=None
                 try:binding=self._binding_for(group,topic,event.event_type)
-                except Exception as error:terminal_reason=str(error)
+                except Exception as error:paused_reason=f"approved binding is unavailable or invalid: {error}"
                 if terminal_reason is None and binding is None:
-                    terminal_reason=f"no approved Reaction binding for event type {event.event_type!r}"
-                elif terminal_reason is None:
+                    if self._decision_exists(group,row):
+                        paused_reason="saved legacy or unbound decision has no approved Reaction attribution; cursor remains paused"
+                    else:
+                        terminal_reason=f"no approved Reaction binding for event type {event.event_type!r}"
+                elif terminal_reason is None and paused_reason is None:
                     config_path=Path(binding.config_path)
                     try:
-                        if not config_path.is_file() or sha256(config_path.read_bytes()).hexdigest()!=binding.config_sha256:
-                            raise ValueError("approved Reaction config digest changed or is unavailable")
-                        config=json.loads(config_path.read_text(encoding="utf-8"))
+                        if not config_path.is_file():raise ListenerPausedError("approved Reaction config file is unavailable")
+                        try:raw_config=config_path.read_bytes()
+                        except OSError as error:raise ListenerPausedError(f"approved Reaction config cannot be read: {error}") from error
+                        if sha256(raw_config).hexdigest()!=binding.config_sha256:
+                            raise ListenerPausedError("approved Reaction config digest changed; reapproval is required")
+                        try:config=json.loads(raw_config)
+                        except (UnicodeDecodeError,json.JSONDecodeError) as error:
+                            raise ListenerPausedError(f"approved Reaction config is not readable JSON: {error}") from error
                         if config.get("approved") is not True or config.get("external_actions") is not False:
-                            raise PermissionError("pinned Reaction config is no longer explicitly approved review-only")
+                            raise ListenerPausedError("pinned Reaction config is no longer explicitly approved review-only")
                         if ReactionDefinition.model_validate(config["reaction"])!=binding.reaction:
-                            raise ValueError("pinned Reaction definition differs from approval")
+                            raise ListenerPausedError("pinned Reaction definition differs from approval")
                         runtime=runtimes.get((binding.reaction.reaction_id,binding.reaction.version))
-                        if runtime is None:raise ValueError("no host-allowlisted runtime for the pinned Reaction version")
+                        if runtime is None:raise ListenerPausedError("no host-allowlisted runtime for the pinned Reaction version")
+                        try:actual_artifact=runtime.functions.artifact_digest(binding.reaction)
+                        except Exception as error:raise ListenerPausedError(f"approved executable artifact is unavailable: {error}") from error
+                        if actual_artifact!=binding.runtime_artifact_sha256:
+                            raise ListenerPausedError("runtime executable artifact digest differs from approval")
+                        saved=self._saved_decision(group,row,binding)
+                        if saved is not None:
+                            result=saved
+                            self._commit_decision(group,row,binding,result,lease_token)
+                            processed+=1
+                            continue
                         run_id=stable_id_for_run(binding.reaction,event.event_id)
                         prior_run=runtime.state.get("execution","run:"+run_id)
                         transport={"topic":topic,"sequence":row["sequence"],"consumer_group":group,
-                            "binding_digest":binding.approval_digest,"config_sha256":binding.config_sha256}
+                            "binding_digest":binding.approval_digest,"config_sha256":binding.config_sha256,
+                            "runtime_artifact_sha256":binding.runtime_artifact_sha256}
                         enriched=event.model_copy(update={"provenance":{**event.provenance,"reflex_topic_listener":transport}})
                         run=runtime.process(enriched,binding.reaction,retry_failed=True)
                         if run.status not in {"succeeded","skipped"}:
@@ -291,8 +359,14 @@ class EventListener:
                             failure_kind=run.failure_kind if run.failure_kind in {"transient","terminal"} else "terminal"
                         else:
                             recovered+=int(bool(prior_run and prior_run.get("status") in {"succeeded","skipped"}))
+                    except ListenerPausedError as error:paused_reason=str(error)
+                    except (sqlite3.Error,OSError) as error:paused_reason=f"runtime dependency unavailable: {error}"
                     except Exception as error:
                         terminal_reason=str(error);failure_kind="terminal"
+                if paused_reason is not None:
+                    errors.append({"topic":topic,"event_id":row["event_id"],"failure_kind":"operational_pause","error":paused_reason})
+                    blocked_topics.add(topic)
+                    continue
                 if terminal_reason is not None:
                     retried_attempts,exhausted=self._record_failure(group,row,failure_kind,terminal_reason,max_attempts)
                     retried+=int(retried_attempts>1)
@@ -309,7 +383,8 @@ class EventListener:
                 retried_failed_run=bool(prior_run and prior_run.get("status")=="failed")
                 result.update({"topic":topic,"topic_sequence":row["sequence"],"event_id":event.event_id,
                     "reaction_id":binding.reaction.reaction_id,"reaction_version":binding.reaction.version,
-                    "config_sha256":binding.config_sha256,"binding_digest":binding.approval_digest,
+                    "config_sha256":binding.config_sha256,"runtime_artifact_sha256":binding.runtime_artifact_sha256,
+                    "binding_digest":binding.approval_digest,
                     "consumer_group":group,"runtime_run_reused":bool(prior_run and prior_run.get("status") in {"succeeded","skipped"}),
                     "runtime_failed_run_retried":retried_failed_run})
                 self._commit_decision(group,row,binding,result,lease_token)
@@ -319,17 +394,51 @@ class EventListener:
             "retry_attempts":retried,"recovered_saved_runs":recovered,"errors":errors,
             "offsets":self.status(group)["offsets"]}
 
+    def _saved_decision(self,group:str,row:sqlite3.Row,binding:ApprovedReactionBinding)->dict[str,Any]|None:
+        with closing(self.connect()) as db:
+            saved=db.execute("SELECT payload_sha256,binding_digest,result_json FROM consumer_decisions WHERE consumer_group=? AND topic=? AND event_id=?",
+                (group,row["topic"],row["event_id"])).fetchone()
+        if saved is None:return None
+        if saved["payload_sha256"]!=row["payload_sha256"]:
+            raise ListenerPausedError("saved decision source hash differs from the topic event")
+        if not saved["binding_digest"]:
+            raise ListenerPausedError("legacy decision has no approved Reaction provenance; cursor remains paused for review")
+        if saved["binding_digest"]!=binding.approval_digest:
+            raise ListenerPausedError("saved decision belongs to a different approved Reaction binding")
+        return json.loads(saved["result_json"])
+
+    def _decision_exists(self,group:str,row:sqlite3.Row)->bool:
+        with closing(self.connect()) as db:
+            return db.execute("SELECT 1 FROM consumer_decisions WHERE consumer_group=? AND topic=? AND event_id=?",
+                (group,row["topic"],row["event_id"])).fetchone() is not None
+
+    def _event_identity_is_ambiguous(self,event_id:str)->bool:
+        with closing(self.connect()) as db:
+            row=db.execute("SELECT COUNT(DISTINCT topic) FROM topic_events WHERE event_id=?",(event_id,)).fetchone()
+        return int(row[0])>1
+
+    def _group_lock_is_held(self,group:str)->bool:
+        lock_name=sha256(group.encode()).hexdigest()[:24]
+        lock_path=self.path.with_name(self.path.name+f".group-{lock_name}.lock")
+        with lock_path.open("a+") as lock_file:
+            try:fcntl.flock(lock_file.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:return True
+            fcntl.flock(lock_file.fileno(),fcntl.LOCK_UN)
+            return False
+
     def _binding_for(self,group:str,topic:str,event_type:str)->ApprovedReactionBinding|None:
         with closing(self.connect()) as db:
             row=db.execute("SELECT * FROM approved_bindings WHERE consumer_group=? AND topic=? AND event_type=?",(group,topic,event_type)).fetchone()
         if row is None:return None
         binding=ApprovedReactionBinding(consumer_group=row["consumer_group"],topic=row["topic"],event_type=row["event_type"],
             reaction=ReactionDefinition.model_validate_json(row["reaction_json"]),config_path=row["config_path"],
-            config_sha256=row["config_sha256"],approval_digest=row["approval_digest"],approved_by=row["approved_by"],
+            config_sha256=row["config_sha256"],runtime_artifact_sha256=row["runtime_artifact_sha256"],
+            approval_digest=row["approval_digest"],approved_by=row["approved_by"],
             approved_at=datetime.fromisoformat(row["approved_at"]))
         fields={"consumer_group":group,"topic":topic,"event_type":event_type,
             "reaction_id":binding.reaction.reaction_id,"reaction_version":binding.reaction.version,
-            "config_sha256":binding.config_sha256,"approved_by":binding.approved_by}
+            "config_sha256":binding.config_sha256,"runtime_artifact_sha256":binding.runtime_artifact_sha256,
+            "approved_by":binding.approved_by}
         if sha256(_json(fields).encode()).hexdigest()!=binding.approval_digest:
             raise ValueError("persisted Reaction binding approval digest failed integrity verification")
         return binding
@@ -374,7 +483,8 @@ class EventListener:
                 self._assert_lease(db,group,lease_token)
                 offset=db.execute("SELECT sequence FROM consumer_offsets WHERE consumer_group=? AND topic=?",(group,row["topic"])).fetchone()
                 if offset is None or int(offset["sequence"])>=int(row["sequence"]):raise ValueError("consumer offset changed while a record was being processed")
-                db.execute("INSERT INTO consumer_decisions VALUES(?,?,?,?,?,?,?,?)",(group,row["topic"],row["event_id"],row["sequence"],row["payload_sha256"],binding.approval_digest,_json(result),now))
+                db.execute("INSERT INTO consumer_decisions(consumer_group,topic,event_id,sequence,payload_sha256,binding_digest,result_json,processed_at) VALUES(?,?,?,?,?,?,?,?)",
+                    (group,row["topic"],row["event_id"],row["sequence"],row["payload_sha256"],binding.approval_digest,_json(result),now))
                 db.execute("UPDATE consumer_offsets SET sequence=?,updated_at=? WHERE consumer_group=? AND topic=?",(row["sequence"],now,group,row["topic"]))
                 db.execute("DELETE FROM consumer_failures WHERE consumer_group=? AND topic=? AND event_id=?",(group,row["topic"],row["event_id"]))
                 db.execute("COMMIT")
@@ -400,7 +510,7 @@ class EventListener:
     @staticmethod
     def _assert_lease(db:sqlite3.Connection,group:str,token:str)->None:
         row=db.execute("SELECT owner_token,lease_until FROM consumer_leases WHERE consumer_group=?",(group,)).fetchone()
-        if row is None or row["owner_token"]!=token or row["lease_until"]<time.time():
+        if row is None or row["owner_token"]!=token:
             raise ConsumerGroupBusyError("consumer group lease was lost before checkpoint commit")
 
     def status(self,consumer_group:str|None=None)->dict[str,Any]:
@@ -412,7 +522,7 @@ class EventListener:
                     FROM consumer_offsets o WHERE o.consumer_group=? ORDER BY o.topic""",(consumer_group,)).fetchall()
                 lease=db.execute("SELECT lease_until>?,lease_until FROM consumer_leases WHERE consumer_group=?",(time.time(),consumer_group)).fetchone()
                 return {"consumer_group":consumer_group,"offsets":[dict(row) for row in rows],
-                    "active_poller":bool(lease and lease[0]),"lease_until":lease[1] if lease else None}
+                    "active_poller":self._group_lock_is_held(consumer_group),"lease_until":lease[1] if lease else None}
             topics=[dict(row) for row in db.execute("SELECT topic,COUNT(*) AS events,SUM(publish_attempts-1) AS duplicate_publishes FROM topic_events GROUP BY topic ORDER BY topic").fetchall()]
             groups=[row[0] for row in db.execute("SELECT DISTINCT consumer_group FROM consumer_offsets ORDER BY consumer_group").fetchall()]
         return {"topics":topics,"consumer_groups":[self.status(group) for group in groups]}
@@ -423,7 +533,9 @@ class EventListener:
         if topic is not None:query+=" AND topic=?";args.append(topic)
         query+=" ORDER BY sequence"
         with closing(self.connect()) as db:
-            return [{**dict(row),"result":json.loads(row["result_json"])} for row in db.execute(query,args).fetchall()]
+            rows=db.execute(query,args).fetchall()
+            return [{**dict(row),"result":json.loads(row["result_json"]),
+                "provenance_status":"verified" if row["binding_digest"] else "legacy_unverified"} for row in rows]
 
     def quarantined(self,consumer_group:str|None=None)->list[dict[str,Any]]:
         query="SELECT * FROM consumer_quarantine";args=[]
@@ -444,4 +556,4 @@ def stable_id_for_run(reaction:ReactionDefinition,event_id:str)->str:
     return stable_id("reflex-run",reaction.reaction_id,reaction.version,event_id,"live")
 
 
-__all__=["ApprovedReactionBinding","ConsumerGroupBusyError","EventListener"]
+__all__=["ApprovedReactionBinding","ConsumerGroupBusyError","EventListener","ListenerPausedError"]

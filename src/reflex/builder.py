@@ -8,6 +8,8 @@ small, transparent review profiles and never sends external actions.
 from __future__ import annotations
 
 import json
+from hashlib import sha256
+import inspect
 import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -156,6 +158,7 @@ class BuilderSession:
                   "approved_at": datetime.now(timezone.utc).isoformat(),
                   "replay": self.replay,
                   "lens_package": package_path.name,
+                  "runtime_artifact_sha256": self.function_registry().artifact_digest(self.reaction()),
                   "provider_metadata": (self.model.provider_metadata() if hasattr(self.model, "provider_metadata")
                                        else {"provider": type(self.model).__name__}),
                   "safety": "review-only; no external action is enabled"}
@@ -202,6 +205,7 @@ class BuilderSession:
         registry = FunctionRegistry()
         ref = self.spec.function_ref.rsplit("@", 1)
         function_ref = FunctionRef(function_id=ref[0], version=ref[1], kind="lens")
+        artifact_digest = self.runtime_artifact_digest()
 
         def review(event, _state):
             result = self.score_new(event.model_dump(mode="json"))
@@ -217,8 +221,24 @@ class BuilderSession:
             return [observed]
 
         registry.register(function_ref, review, description="Review-only approved Builder lens",
-                          provider="reflex.builder", provider_version="1")
+                          provider="reflex.builder", provider_version="1",
+                          artifact_digest=artifact_digest)
         return registry
+
+    def runtime_artifact_digest(self, package_path: str | Path | None = None) -> str:
+        """Digest the Builder implementation and exact fitted lens package."""
+        if self.spec is None:
+            raise ValueError("an approved Builder spec is required to identify its runtime artifact")
+        target = Path(package_path) if package_path is not None else self.package_path
+        if target is None or not target.is_file():
+            raise ValueError("the fitted lens package is unavailable for runtime identity")
+        parts = {
+            "spec": self.spec.model_dump(mode="json"),
+            "package_sha256": sha256(target.read_bytes()).hexdigest(),
+            "implementation": sha256((inspect.getsource(BuilderSession._score) +
+                inspect.getsource(BuilderSession.function_registry)).encode()).hexdigest(),
+        }
+        return sha256(json.dumps(parts, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     def _score(self, event: dict[str, Any]) -> dict[str, Any]:
         assert self.spec is not None

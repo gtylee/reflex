@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 import os
 import time
@@ -9,7 +10,7 @@ from reflex.contracts.reactions import FunctionRef, ReactionDefinition, Reaction
 from reflex.core.models.events import NativeEvent, ObservationEvent, stable_id
 from reflex.core.storage import EventStore, StateStore
 from reflex.event_listener import ConsumerGroupBusyError, EventListener
-from reflex.event_listener_demo import run
+from reflex.event_listener_demo import run, run_append_only_stream
 from reflex.registry import FunctionRegistry
 from reflex.runtime import ReactionRuntime, TransientReactionError
 
@@ -32,9 +33,11 @@ def approved_runtime(tmp_path, *, behavior=None, version="1"):
             event_type="observation.test_review",event_time=source.event_time,entity_ids=source.entity_ids,
             source="test",parent_event_ids=(source.event_id,),lens_id="test.payment.review.lens",lens_version="1",
             subject=source.event_id,payload={"review":flagged,"action":"review" if flagged else "record"})]
-    registry.register(reaction.nodes[0].function,review,provider="test",provider_version="1")
+    artifact_digest=sha256(stable_id("test.function.artifact",reaction.version).encode()).hexdigest()
+    registry.register(reaction.nodes[0].function,review,provider="test",provider_version="1",artifact_digest=artifact_digest)
     config=tmp_path/f"approved-{version}.json"
     config.write_text(json.dumps({"approved":True,"review_only":True,"external_actions":False,
+        "function_artifact_digest":artifact_digest,"runtime_artifact_sha256":registry.artifact_digest(reaction),
         "reaction":reaction.model_dump(mode="json")},indent=2)+"\n")
     return reaction,registry,config
 
@@ -75,6 +78,27 @@ def test_global_event_identity_rejects_cross_topic_alias(tmp_path):
         listener.publish("logistics",item)
     with pytest.raises(ValueError,match="different content"):
         listener.publish("payments",item.model_copy(update={"attributes":{"amount":99}}))
+
+
+def test_legacy_cross_topic_event_id_collision_pauses_without_fabricated_lineage(tmp_path):
+    import sqlite3
+    path=tmp_path/"topics.sqlite"
+    with sqlite3.connect(path) as db:
+        db.execute("""CREATE TABLE topic_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,topic TEXT NOT NULL,event_id TEXT NOT NULL,
+            payload_sha256 TEXT NOT NULL,payload_json TEXT NOT NULL,published_at TEXT NOT NULL,publish_attempts INTEGER NOT NULL DEFAULT 1,
+            UNIQUE(topic,event_id))""")
+    listener=EventListener(path)
+    item=event("legacy-alias")
+    listener.publish("payments",item)
+    payload=json.dumps(item.model_dump(mode="json"),sort_keys=True,separators=(",",":"))
+    with listener.connect() as db:
+        db.execute("INSERT INTO topic_events(topic,event_id,payload_sha256,payload_json,published_at) VALUES(?,?,?,?,?)",
+            ("logistics",item.event_id,sha256(payload.encode()).hexdigest(),payload,"2026-01-01T00:00:00Z"))
+    listener.subscribe("legacy-group",["payments","logistics"])
+    result=listener.poll("legacy-group",{})
+    assert result["processed"]==0 and result["quarantined"]==0
+    assert result["errors"][0]["failure_kind"]=="operational_pause"
+    assert all(row["sequence"]==0 for row in result["offsets"])
 
 
 def test_transient_failure_persists_retries_and_other_topic_advances(tmp_path):
@@ -133,7 +157,8 @@ def _crash_after_durable_reaction(db_path,config_path,ledger_path,state_path):
             event_type="observation.crash_test",event_time=source.event_time,entity_ids=source.entity_ids,
             source="crash-test",parent_event_ids=(source.event_id,),lens_id="test.crash.lens",lens_version="1",
             subject=source.event_id,payload={"review":True})]
-    registry.register(reaction.nodes[0].function,review,provider="crash-test",provider_version="1")
+    registry.register(reaction.nodes[0].function,review,provider="test",provider_version="1",
+        artifact_digest=config["function_artifact_digest"])
     runtime=make_runtime(reaction,registry,ledger_path,state_path)
     original=ReactionRuntime.process
     def die_after_reaction(self,*args,**kwargs):
@@ -154,9 +179,7 @@ def test_process_interruption_after_reaction_before_offset_reuses_one_evidence_r
     if child==0:_crash_after_durable_reaction(db_path,str(config),ledger,state)
     _pid,status=os.waitpid(child,0)
     assert os.WEXITSTATUS(status)==73
-    with pytest.raises(ConsumerGroupBusyError):
-        listener.poll("crash-group",{},lease_seconds=.35)
-    time.sleep(.4)
+    # The kernel releases the per-group advisory lock when the child exits.
     restarted=EventListener(db_path)
     runtime=make_runtime(reaction,registry,ledger,state)
     result=restarted.poll("crash-group",{("test.payment.review","1"):runtime},lease_seconds=.35)
@@ -171,7 +194,8 @@ def test_process_interruption_after_reaction_before_offset_reuses_one_evidence_r
     assert observations[0].provenance["reflex_topic_listener"]=={
         "topic":"payments","sequence":1,"consumer_group":"crash-group",
         "binding_digest":restarted.bindings("crash-group")[0].approval_digest,
-        "config_sha256":restarted.bindings("crash-group")[0].config_sha256}
+        "config_sha256":restarted.bindings("crash-group")[0].config_sha256,
+        "runtime_artifact_sha256":restarted.bindings("crash-group")[0].runtime_artifact_sha256}
     runtime.event_store.close();runtime.state.close()
 
 
@@ -191,6 +215,128 @@ def test_two_topic_reflex_listener_demo_matches_independent_baseline(tmp_path):
     retry=next(row for row in result["primary_decisions"] if row["event_id"]=="topic-payment-001")
     assert retry["result"]["runtime_failed_run_retried"] is True
     assert all(row["config_sha256"] for bindings in result["bindings"].values() for row in bindings)
+    assert all(row["runtime_artifact_sha256"] for bindings in result["bindings"].values() for row in bindings)
     assert result["quarantine"]==[]
     report=json.loads(open(result["report"],encoding="utf-8").read())
     assert report["review_counts"]==result["review_counts"]
+
+
+def test_legacy_409c_schema_migrates_without_fabricating_binding_provenance(tmp_path):
+    import sqlite3
+    path=tmp_path/"legacy.sqlite"
+    source_event=event("legacy-1")
+    payload=json.dumps(source_event.model_dump(mode="json"),sort_keys=True,separators=(",",":"))
+    payload_digest=sha256(payload.encode()).hexdigest()
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE topic_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT,topic TEXT NOT NULL,event_id TEXT NOT NULL,
+                payload_sha256 TEXT NOT NULL,payload_json TEXT NOT NULL,published_at TEXT NOT NULL,publish_attempts INTEGER NOT NULL DEFAULT 1,
+                UNIQUE(topic,event_id));
+            CREATE TABLE consumer_topics(consumer_group TEXT NOT NULL,topic TEXT NOT NULL,created_at TEXT NOT NULL,
+                PRIMARY KEY(consumer_group,topic));
+            CREATE TABLE consumer_offsets(consumer_group TEXT NOT NULL,topic TEXT NOT NULL,sequence INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,PRIMARY KEY(consumer_group,topic));
+            CREATE TABLE consumer_decisions(consumer_group TEXT NOT NULL,topic TEXT NOT NULL,event_id TEXT NOT NULL,
+                sequence INTEGER NOT NULL,payload_sha256 TEXT NOT NULL,result_json TEXT NOT NULL,
+                processed_at TEXT NOT NULL,PRIMARY KEY(consumer_group,topic,event_id));
+        """)
+        db.execute("INSERT INTO topic_events(topic,event_id,payload_sha256,payload_json,published_at) VALUES(?,?,?,?,?)",
+            ("payments",source_event.event_id,payload_digest,payload,"2026-01-01T00:00:00Z"))
+        db.execute("INSERT INTO consumer_topics VALUES('legacy','payments','2026-01-01T00:00:00Z')")
+        db.execute("INSERT INTO consumer_offsets VALUES('legacy','payments',0,'2026-01-01T00:00:00Z')")
+        db.execute("INSERT INTO consumer_decisions VALUES('legacy','payments','legacy-1',1,?,'{\"review\":true}','2026-01-01T00:00:00Z')",
+            (payload_digest,))
+    listener=EventListener(path)
+    decision=listener.decisions("legacy")[0]
+    assert decision["event_id"]=="legacy-1"
+    assert decision["binding_digest"] is None
+    assert decision["provenance_status"]=="legacy_unverified"
+    assert decision["result"]["review"] is True
+    # Reopening is idempotent, and an offset-behind legacy callback result is
+    # preserved and paused rather than attributed to a newly approved Reaction.
+    listener=EventListener(path)
+    reaction,_,config=approved_runtime(tmp_path)
+    bind(listener,"legacy","payments",reaction,config)
+    runtime_registry=approved_runtime(tmp_path)[1]
+    runtime=make_runtime(reaction,runtime_registry,tmp_path/"legacy.duckdb",tmp_path/"legacy-state.sqlite")
+    polled=listener.poll("legacy",{(reaction.reaction_id,reaction.version):runtime})
+    assert polled["processed"]==0 and polled["quarantined"]==0
+    assert polled["errors"][0]["failure_kind"]=="operational_pause"
+    assert "legacy decision has no approved Reaction provenance" in polled["errors"][0]["error"]
+    assert listener.status("legacy")["offsets"][0]["sequence"]==0
+    new_event=event("after-migration")
+    new_payload=json.dumps(new_event.model_dump(mode="json"),sort_keys=True,separators=(",",":"))
+    with listener.connect() as db:
+        db.execute("INSERT INTO topic_events(topic,event_id,payload_sha256,payload_json,published_at) VALUES(?,?,?,?,?)",
+            ("payments",new_event.event_id,sha256(new_payload.encode()).hexdigest(),new_payload,"2026-01-01T00:00:01Z"))
+    listener.subscribe("modern","payments")
+    bind(listener,"modern","payments",reaction,config)
+    modern_runtime=make_runtime(reaction,runtime_registry,tmp_path/"modern.duckdb",tmp_path/"modern-state.sqlite")
+    modern=listener.poll("modern",{(reaction.reaction_id,reaction.version):modern_runtime})
+    assert modern["processed"]==2
+    assert all(row["binding_digest"] for row in listener.decisions("modern"))
+
+
+def test_group_os_lock_excludes_live_poller_and_releases_on_exit(tmp_path):
+    listener=EventListener(tmp_path/"topics.sqlite")
+    with listener._lease("one-poller",2):
+        with pytest.raises(ConsumerGroupBusyError,match="already has a live poller"):
+            with listener._lease("one-poller",2):pass
+    with listener._lease("one-poller",2):pass
+
+
+def test_runtime_artifact_mismatch_pauses_without_quarantine_or_cursor_advance(tmp_path):
+    listener=EventListener(tmp_path/"topics.sqlite")
+    reaction,registry,config=approved_runtime(tmp_path)
+    bind(listener,"group","payments",reaction,config)
+    listener.publish("payments",event("artifact-mismatch"))
+    other_registry=FunctionRegistry()
+    original=registry.resolve(reaction.nodes[0].function)
+    other_registry.register(original.ref,original.function,provider="test",provider_version="1",
+        artifact_digest="f"*64)
+    runtime=make_runtime(reaction,other_registry,tmp_path/"ledger.duckdb",tmp_path/"state.sqlite")
+    result=listener.poll("group",{(reaction.reaction_id,reaction.version):runtime})
+    assert result["processed"]==0 and result["quarantined"]==0
+    assert result["errors"][0]["failure_kind"]=="operational_pause"
+    assert listener.status("group")["offsets"][0]["sequence"]==0
+    assert listener.quarantined("group")==[]
+
+
+def test_missing_runtime_pauses_then_recovers_without_quarantine(tmp_path):
+    listener=EventListener(tmp_path/"topics.sqlite")
+    reaction,registry,config=approved_runtime(tmp_path)
+    bind(listener,"group","payments",reaction,config)
+    listener.publish("payments",event("runtime-unavailable"))
+    paused=listener.poll("group",{})
+    assert paused["errors"][0]["failure_kind"]=="operational_pause"
+    assert listener.status("group")["offsets"][0]["sequence"]==0
+    runtime=make_runtime(reaction,registry,tmp_path/"ledger.duckdb",tmp_path/"state.sqlite")
+    resumed=listener.poll("group",{(reaction.reaction_id,reaction.version):runtime})
+    assert resumed["processed"]==1 and listener.quarantined("group")==[]
+
+
+def test_missing_config_pauses_then_recovers_without_quarantine(tmp_path):
+    listener=EventListener(tmp_path/"topics.sqlite")
+    reaction,registry,config=approved_runtime(tmp_path)
+    bind(listener,"group","payments",reaction,config)
+    listener.publish("payments",event("config-unavailable"))
+    backup=config.with_suffix(".offline")
+    config.rename(backup)
+    runtime=make_runtime(reaction,registry,tmp_path/"ledger.duckdb",tmp_path/"state.sqlite")
+    paused=listener.poll("group",{(reaction.reaction_id,reaction.version):runtime})
+    assert paused["errors"][0]["failure_kind"]=="operational_pause"
+    assert listener.status("group")["offsets"][0]["sequence"]==0
+    assert listener.quarantined("group")==[]
+    backup.rename(config)
+    assert listener.poll("group",{(reaction.reaction_id,reaction.version):runtime})["processed"]==1
+
+
+def test_append_only_source_through_approved_listener_restart_and_report(tmp_path):
+    result=run_append_only_stream(tmp_path)
+    assert result["source_checkpoint"]["line_number"]==12
+    assert result["source_checkpoint"]["processed_count"]==12
+    assert result["topic_decisions"]==12 and result["topic_offset"]==12
+    assert result["duplicate_publishes"]==1
+    assert result["baseline_matches"] is True
+    assert result["runtime_model_calls"]==0 and result["external_actions"] is False
+    assert result["poll_results"][0]["cursor_line"]==0

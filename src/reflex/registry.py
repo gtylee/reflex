@@ -6,6 +6,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from importlib import metadata
+from hashlib import sha256
+import json
 from math import isfinite
 from threading import Lock
 from typing import Any
@@ -28,6 +30,7 @@ class FunctionSpec:
     deterministic: bool = True
     provider: str | None = None
     provider_version: str | None = None
+    artifact_digest: str | None = None
 
 
 @dataclass(frozen=True)
@@ -68,9 +71,10 @@ class FunctionRegistry:
 
     def register(self, ref: FunctionRef, function: ReactionFunction | ConditionFunction,
                  *, description: str = "", deterministic: bool = True,
-                 provider: str | None = None, provider_version: str | None = None) -> None:
+                 provider: str | None = None, provider_version: str | None = None,
+                 artifact_digest: str | None = None) -> None:
         self.register_many([FunctionSpec(ref, function, description, deterministic,
-                                         provider, provider_version)])
+                                         provider, provider_version, artifact_digest)])
 
     def register_many(self, specs: Iterable[FunctionSpec]) -> None:
         """Publish the whole collection together, retaining previously registered versions."""
@@ -132,6 +136,26 @@ class FunctionRegistry:
                 if condition is not None:
                     bound[condition] = self._resolve(functions, condition, "condition")
         return bound
+
+    def artifact_digest(self, definition: ReactionDefinition) -> str:
+        """Hash the exact registered implementation artifacts used by a Reaction.
+
+        Providers must supply digests for executable/fitted artifacts. A
+        function name or version alone is not enough to identify a runtime.
+        """
+        bound = self.bind(definition)
+        artifacts = []
+        for ref, spec in sorted(bound.items()):
+            if not spec.artifact_digest or len(spec.artifact_digest) != 64:
+                raise ValueError(f"registered function {ref!r} has no SHA-256 artifact digest")
+            try:
+                int(spec.artifact_digest, 16)
+            except ValueError as error:
+                raise ValueError(f"registered function {ref!r} has an invalid artifact digest") from error
+            artifacts.append({"ref": ref, "kind": spec.ref.kind, "provider": spec.provider,
+                "provider_version": spec.provider_version, "deterministic": spec.deterministic,
+                "artifact_digest": spec.artifact_digest})
+        return sha256(json.dumps(artifacts, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 class DetectorRegistry:
