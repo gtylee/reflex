@@ -22,6 +22,8 @@ Enter a name, review goal, rationale, and calibration review budget. The determi
 
 The replay view shows training, selection, calibration, and held-out counts for the NYC taxi profile, plus representative review and non-review examples. The Builder profiles show their historical sample replay and calibration summary. The news profile previews saved articles. Inspect the replay, examples, source IDs, and limitation note before approving.
 
+The home page also explains the ontology lifecycle, but it is not an ontology editor. Run `reflex ontology lifecycle` from the CLI to profile local sources, request semantic authoring, replay field/join checks, and approve ontology versions. This lifecycle records source meaning; it does not automatically make an anomaly Lens or connect one to a scoring Reaction. A domain adapter still has to map the reviewed fields into the supported profile or normalized feature contract. See the [lifecycle guide](../examples/reflex-builder/ontology-lifecycle/README.md) for the runnable example and [real Luna run](../examples/reflex-builder/ontology-lifecycle/LUNA-RESULTS.md).
+
 ## Approve and run
 
 Approval writes a versioned review-only configuration. Synthetic and anomaly profiles can score a new event entered through the UI. The portfolio-news profile changes to shadow status; Run performs a bounded publisher poll (maximum five rows per selected publisher) and stores the source events, observations, and latest review queue in the agent's local ledger. No trades, messages, publications, or other external actions are performed.
@@ -97,6 +99,18 @@ On the saved local inputs on 3 December 2026, the measured result was:
 | NYC taxi holdout | 4,416 | 628 (14.22%) | 218.88 events/s | 0.068 ms | 323.6 MB | 4,416/4,416 |
 
 Throughput includes writing each decision and event/finding pair to the temporary local ledgers. Detector latency measures just the registered function call. These are one-shot local measurements; the low row counts for payment and news make their throughput especially noisy. The yield is not a measure of anomaly correctness.
+
+### Verification rerun on 4 December 2026
+
+I reran the documented detector-soak command against the same saved local inputs after the current code changes. It used fresh temporary ledgers, explicitly approved each deterministic Reaction, reopened the evidence, and checked exact duplicate replay. These are new one-run measurements, separate from the 3 December results above; throughput is noisy on the small samples and is not a capacity promise.
+
+| Profile | Rows / flags | Review yield | Score + persistence | Detector p95 | Peak memory | Duplicate matches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Payment sample | 25 / 1 | 4.00% | 217.01 events/s | 0.102 ms | 114.6 MB | 25/25 |
+| Portfolio news | 55 / 4 | 7.27% | 314.55 events/s | 0.545 ms | 118.6 MB | 55/55 |
+| NYC taxi holdout | 4,416 / 628 | 14.22% | 225.75 events/s | 0.061 ms | 322.4 MB | 4,416/4,416 |
+
+All three profiles had zero errors, zero model calls during scoring, and no external actions. Source SHA-256 prefixes were payment `fbe52d93`, saved news `2f88c3e7`, and taxi `d8fa6f7f`; the taxi source is the 4,416-row NAB sample. These yields are outputs for review, not precision or accuracy. Payment is synthetic, the saved news is not expert-adjudicated, and NAB labels are broad time windows rather than point-level truth.
 
 ```bash
 uv run pytest tests/test_workbench_detector_soak.py tests/test_workbench.py tests/test_workbench_resilience.py -q

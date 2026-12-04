@@ -131,13 +131,13 @@ unusual completed cases, not fraud or application faults.
 
 Artifacts from the run:
 
-- [Taxi approved v2 report](../../../reports/reflex-builder/nyc-taxi-approved.json)
-- [Taxi correction replay and v2 package](../../../reports/reflex-builder/nyc-taxi-approved.v2.lens.json)
-- [Taxi held-out window check](../../../reports/reflex-builder/nyc-taxi-evaluation.json)
-- [Office temperature approved report](../../../reports/reflex-builder/office-temperature-approved.json)
-- [Office temperature window check](../../../reports/reflex-builder/office-temperature-evaluation.json)
-- [BPI 2017 approved report](../../../reports/reflex-builder/bpi2017-approved.json)
-- [BPI 2017 label availability result](../../../reports/reflex-builder/bpi2017-evaluation.json)
+- [Taxi approved v2 report](../../reports/reflex-builder/nyc-taxi-approved.json)
+- [Taxi correction replay and v2 package](../../reports/reflex-builder/nyc-taxi-approved.v2.lens.json)
+- [Taxi held-out window check](../../reports/reflex-builder/nyc-taxi-evaluation.json)
+- [Office temperature approved report](../../reports/reflex-builder/office-temperature-approved.json)
+- [Office temperature window check](../../reports/reflex-builder/office-temperature-evaluation.json)
+- [BPI 2017 approved report](../../reports/reflex-builder/bpi2017-approved.json)
+- [BPI 2017 label availability result](../../reports/reflex-builder/bpi2017-evaluation.json)
 
 The local Ollama endpoint was also smoke-tested. Its installed `nimble:latest`
 model took about 112 seconds to answer a one-sentence prompt and returned only

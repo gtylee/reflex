@@ -6,19 +6,37 @@ REFLEX is an event-driven workflow system. It turns an input event into a tracea
 
 ```mermaid
 flowchart LR
-    I[Input event] --> L[(Immutable event ledger)]
+    S[Source records] --> PR[Deterministic profile Lens]
+    PR -->|optional semantic authoring| C[Typed staged ontology]
+    C --> V[Deterministic dependent replay]
+    V -->|human approval| AD[Domain adapter]
+    S -->|already normalized source| AD
+    AD --> EV[Normalized events/features]
+    EV --> L[(Immutable event ledger)]
     L --> M[Match a Reaction]
-    M --> R[Run versioned functions]
+    M --> R[Run registered Lens/functions]
     R --> O[Observation with evidence]
     O --> P[Policy and state checks]
-    P -->|allowed| A[Approved action function]
-    P -->|defer| H[Human review or wait]
+    P --> H[Human review]
+    H -->|clarify source meaning| C
+    H -->|scoped policy or feature correction| RC[New scoring candidate]
+    RC --> RR[Replay and separate approval]
+    RR --> M
+    P -->|only if host permits| A[Registered action function]
     A --> X[Action result event]
     O --> L
     X --> L
 ```
 
 Every event keeps its identity and event time. Derived observations and action results are new events, so the input history stays intact. Replaying the same event does not repeat a completed action when its idempotency key already exists.
+
+## Source meaning and ontology lifecycle
+
+The profile Lens records field types and aggregate evidence, a source fingerprint, and a separate schema digest. When source data or schema changes, it emits a new profile finding. Only a deliberate authoring command invokes a semantic provider. The result must pass the typed schema and source-reference checks; unresolved questions stop staging.
+
+The lifecycle then runs deterministic Reactions for field references and measured relationship hypotheses. Approval requires both checks to pass against the current fingerprints and an explicit human command. A prior version remains in the history after source evolution but is marked unsafe for the changed source. Runtime scoring does not call the semantic provider.
+
+Ontology approval is a source-understanding step, not detector approval. It does not create a Lens, choose a review objective or threshold, or wire a scoring Reaction automatically. A domain adapter must map approved meanings into normalized events or feature rows; the application then fits/selects/calibrates a Lens, defines its Reaction and replay, and separately approves the scoring version. Reviewer feedback returns as a scoped candidate that must be replayed and approved as another version. The current lifecycle is a separate CLI workflow rather than an integrated Workbench authoring control. See the [lifecycle example](../examples/reflex-builder/ontology-lifecycle/README.md) and [Builder-to-Lens handoff](lens-builder.md).
 
 ## Core parts
 
@@ -62,6 +80,9 @@ The held-out experiment scores exact event IDs. Evidence checks confirm that a r
 | `src/reflex/core/storage.py` | Event history and versioned state/audit storage |
 | `src/reflex/core/features.py` | Generic feature-record to numeric matrix conversion |
 | `src/reflex/core/discovery.py` | Schema-driven fitting, calibration, artifact loading, and scoring |
+| `src/reflex/ontology_sources.py` | Source-agnostic CSV, JSON/JSONL, and SQLite profiling and join hypotheses |
+| `src/reflex/ontology_lifecycle.py` | Profile events, semantic staging, dependent validation Reactions, and approval history |
+| `src/reflex/workbench.py` | Local review-only Workbench host and its explanatory UI |
 | `src/reflex/core/policy.py` | Permission checks, bounded tools, and investigation traces |
 | `src/reflex/experiments/transaction_features.py` | Transaction-specific event and window features |
 | `src/reflex/experiments/synthetic_data.py` | Experiment-only synthetic events and hidden labels |

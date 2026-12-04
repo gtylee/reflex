@@ -2,12 +2,43 @@
 
 REFLEX is a local event-driven framework for turning incoming records into reviewable findings and controlled next steps. It keeps the original events, the method that produced a finding, the policy decision, and any action result connected so a person can inspect the full trail.
 
-This guide explains the two main workflows in the project:
+This guide explains the main pieces of the project:
 
 - **Reactions** connect events to registered functions, state, policies, and possible actions. The synthetic news demo is the easiest example.
 - **Discovery runs** build features from event history, fit or apply Lenses, and evaluate findings. The synthetic discovery demo and experiment commands use this path.
+- **Ontology lifecycle** profiles source structure, stages a typed semantic map, replays deterministic checks, and requires separate approval when source meaning or schema changes.
 
 These are related parts of REFLEX, but they answer different questions. A Lens detects or summarizes a pattern. A Reaction defines what workflow follows an event. A finding does not, by itself, authorize an action.
+
+## From source meaning to a running Reaction
+
+The full development path is:
+
+1. **Profile the source.** The deterministic ontology Lens records field evidence, source and schema fingerprints, and relationship hypotheses. It detects data or schema changes on later profiles.
+2. **Author meaning only when needed.** An explicit authoring request asks the configured provider to propose a typed mapping. The lifecycle CLI defaults to one bounded Codex Luna call; `--provider openai` selects the optional API provider. Ambiguity is returned as questions and blocks staging. The offline demo uses a labeled deterministic test double.
+3. **Validate the ontology.** Two deterministic Reactions check that mapped fields still exist and that selected joins match measured overlap/cardinality evidence. A join remains a hypothesis about meaning.
+4. **Build a domain Lens.** An application-owned adapter maps the reviewed fields into normalized event or feature records. A Lens or `build_lens_package` then chooses a method from earlier training data, selects it on later training data, and calibrates its review threshold on a separate slice.
+5. **Wire a Reaction and replay.** A Reaction references registered, versioned functions. Historical replay records findings, evidence, counts, and limitations without activating the candidate.
+6. **Approve and score.** A person explicitly approves a fresh version. Normal scoring uses deterministic registered code and writes evidence; it does not call a model per event. A reviewer correction becomes a scoped candidate, is replayed, and requires another approval.
+
+The current pieces are not a single automatic path: approving a source ontology does not generate a detector, choose its goal, or connect it to a scoring Reaction. That handoff belongs to the domain adapter and reviewer. See the [versioned ontology lifecycle guide](../examples/reflex-builder/ontology-lifecycle/README.md) and [lens-builder guide](lens-builder.md). The lifecycle's real Luna example and its actual clarification/replay output are in [LUNA-RESULTS.md](../examples/reflex-builder/ontology-lifecycle/LUNA-RESULTS.md).
+
+Run the offline schema-evolution example without provider calls:
+
+```bash
+uv run reflex ontology lifecycle demo --workspace /tmp/reflex-ontology-lifecycle-demo
+```
+
+To use real authoring, profile local sources first, then run `reflex ontology lifecycle stage` explicitly. Each stage request is bounded to one provider call. No live OpenAI API run is included in the recorded examples.
+
+## What has been exercised
+
+- **Offline and synthetic:** the lifecycle schema-evolution demo, conversational payment/news Builder, synthetic portfolio-news Reaction, synthetic discovery, and the automated test suite run without external actions. The lifecycle demo's semantic author is an explicitly labeled test double.
+- **Real local model call:** the recorded lifecycle follow-up used Codex CLI Luna on synthetic schema metadata only. Its first response asked clarification questions; the clarified second response staged a candidate. It did not establish ontology quality on real business sources. See [measured output and token/timing record](../examples/reflex-builder/ontology-lifecycle/LUNA-RESULTS.md).
+- **Public datasets:** NYC taxi/NAB and BPI examples use public source data; NAB provides broad anomaly windows, while BPI has no independent anomaly labels. The GDELT run profiles public news metadata and aggregate event categories, not news relevance or market outcomes. Northwind is Microsoft's teaching database; its recorded Luna attempt requested clarification and staged no candidate.
+- **Providers:** deterministic mode is the offline option. Codex CLI Luna is the bounded local author for ontology and selected Builder workflows. Ollama is available for Builder/Lab, but the recorded local model smoke returned an unusable one-character response. The optional OpenAI Responses provider has mocked tests and code support; the only recorded live API attempt returned HTTP 401, so successful live OpenAI authoring remains unverified.
+
+None of these examples demonstrate a deployable general agent, production throughput, expert-adjudicated detector quality, or a fully automatic ontology-to-detector pipeline. The source-to-Lens handoff remains domain-specific.
 
 ## Start here
 

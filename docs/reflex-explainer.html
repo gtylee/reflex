@@ -199,7 +199,8 @@
 
     <nav class="top-nav" aria-label="Guide sections">
       <a href="#overview">Overview</a>
-      <a href="#paths">Two workflows</a>
+      <a href="#paths">Runtime workflows</a>
+      <a href="#ontology">Source meaning and ontology</a>
       <a href="#story-example">Worked example</a>
       <a href="#discovery">Discovery</a>
       <a href="#flags">Flags and rules</a>
@@ -235,7 +236,7 @@ uv run reflex experiments transaction-replay</code></pre>
     </section>
 
     <section id="paths" aria-labelledby="paths-title" style="margin-top:0">
-      <h2 id="paths-title">Two workflows, one evidence trail</h2>
+      <h2 id="paths-title">Two runtime workflows, with source setup alongside</h2>
       <div class="two-col">
         <article class="lane">
           <span class="label">Reaction workflow</span>
@@ -254,6 +255,27 @@ uv run reflex experiments transaction-replay</code></pre>
           </div>
         </article>
       </div>
+    </section>
+
+    <section id="ontology" aria-labelledby="ontology-title">
+      <h2 id="ontology-title">Before scoring: understand the source</h2>
+      <p class="section-intro">When a source has unfamiliar fields, REFLEX can profile its schema and manage a proposed ontology as its own versioned lifecycle. This is a separate authoring workflow; it does not automatically create an anomaly detector.</p>
+      <div class="two-col">
+        <article class="lane">
+          <span class="label">Deterministic evidence</span>
+          <h3>Profile and detect change</h3>
+          <p>A registered profile Lens records source and schema fingerprints, field types, missingness, key candidates, time/unit hints, and measured join hypotheses. Repeated identical snapshots deduplicate. A changed source gets a new profile finding.</p>
+        </article>
+        <article class="lane">
+          <span class="label">Explicit authoring and approval</span>
+          <h3>Stage, replay, then approve</h3>
+          <p>A deliberate authoring request uses the bounded Codex Luna provider by default; an optional OpenAI provider is implemented but its live use is not verified here. The typed candidate must cite source fields. Unresolved questions stop staging. Deterministic Reactions recheck field references and relationship evidence, then a person must explicitly approve it. Schema changes make old mappings unsafe until a fresh version passes replay.</p>
+        </article>
+      </div>
+      <div class="sequence" aria-label="Ontology-to-detector handoff">
+        <span>source</span><b aria-hidden="true">→</b><span>profile and semantic candidate</span><b aria-hidden="true">→</b><span>domain adapter</span><b aria-hidden="true">→</b><span>Lens and Reaction</span><b aria-hidden="true">→</b><span>replay and approval</span>
+      </div>
+      <p class="caption">An approved ontology documents source meaning; it does not choose a review goal, fit a threshold, or wire a scoring Reaction. The domain adapter and lens builder still do that work. Normal scoring and dependent replay make no model calls. The offline <code>reflex ontology lifecycle demo</code> uses a deterministic test double; the <a href="../examples/reflex-builder/ontology-lifecycle/LUNA-RESULTS.md">recorded real Luna run</a> shows the separate authoring path and its limitations.</p>
     </section>
 
     <section id="overview" aria-labelledby="overview-title">

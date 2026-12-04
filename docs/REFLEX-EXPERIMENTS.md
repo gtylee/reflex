@@ -4,7 +4,7 @@
 
 This framework tests the REFLEX hypothesis without assuming that it wins. It keeps generated labels out of adapter inputs, shares an input hash and resource budget across variants, records unavailable baselines as unavailable, and stores evaluator outputs separately from agent-visible event streams.
 
-This is a research harness, not a complete evaluation of the seven configurations. The current repository has working synthetic cases, deterministic analytical adapters, a state and curation contract, news and operations simulators, row mappers for public datasets, a date-pinned GDELT replay, repeated-run measurement, and an opt-in event-store benchmark. It does **not** yet run a conventional LLM, a tool-enabled LLM, an actual Eliza agent, or a public-data relevance/market-outcome experiment. Those results remain unmeasured.
+This is a research harness, not a complete evaluation of the seven configurations. The A–G slots in this older seeded adapter harness are distinct from the five-variant, pinned-input A–E protocol described in [benchmark-protocol.md](benchmark-protocol.md), and both are distinct from the separate portfolio-news A/B/C protocol. Variant letters and results must not be transferred between those protocols. The current repository has working synthetic cases, deterministic analytical adapters, a state and curation contract, news and operations simulators, row mappers for public datasets, a date-pinned GDELT replay, repeated-run measurement, and an opt-in event-store benchmark. It does **not** yet run a conventional LLM, a tool-enabled LLM, an actual Eliza agent, or a public-data relevance/market-outcome experiment. Those results remain unmeasured.
 
 ## Run the experiments
 

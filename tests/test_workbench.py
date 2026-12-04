@@ -72,6 +72,9 @@ def test_workbench_payment_journey_stages_reviews_approves_scores_and_revises(lo
     status, headers, html = get(local_ui, "/")
     assert status == 200 and b"REFLEX Workbench" in html and b"Download governance bundle" in html
     assert b"How ontology discovery becomes a REFLEX step" in html
+    assert b"not an ontology editor inside Workbench" in html
+    assert b"domain adapter must still map it into features" in html
+    assert b"whose live use is not verified here" in html
     assert b"Stale candidates fail closed" in html and b"explicit approval" in html
     assert headers["Content-Security-Policy"]
     _, profiles_headers, profiles_body = get(local_ui, "/api/profiles")
