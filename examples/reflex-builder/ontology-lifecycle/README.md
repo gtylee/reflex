@@ -64,3 +64,5 @@ An authoring response with unresolved questions is recorded under `authoring-rej
 - `candidates/<candidate-id>.json`: typed proposal, lineage, replay results, and approval digest.
 
 The profile and authoring prompts contain field names, aggregate statistics, and measured relationship evidence, not raw row values. Normal downstream scoring is not part of this lifecycle command and makes no model calls. Relationship overlap remains a hypothesis; validation never converts it into semantic truth.
+
+For an observed real Codex Luna run through schema evolution, including the actual semantic candidate, clarification, replay, stale-version check, and provider token/timing record, see [LUNA-RESULTS.md](LUNA-RESULTS.md). It used synthetic local data, made two bounded Luna calls, and made no OpenAI API calls.
