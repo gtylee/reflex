@@ -38,6 +38,8 @@ The Workbench provisions local admin/reviewer/reader tokens on first launch and 
 
 For source-agnostic schema and ontology discovery over CSV, JSON/JSONL, and SQLite, use `reflex ontology`. It profiles field types, nulls, key candidates, units/times, and relationship overlap hypotheses; Luna maps semantic meaning, and a human approves before deterministic replay. The worked two-file trade/counterparty flow is in the [ontology-discovery guide](examples/reflex-builder/ontology-discovery/README.md). The separately pinned [NVIDIA Auto Ontology bridge](examples/reflex-builder/auto-ontology/README.md) demonstrates its optional metadata extractor.
 
+To treat ontology discovery itself as a versioned REFLEX lifecycle, run `uv run reflex ontology lifecycle demo`. It profiles a source, stages and replays an ontology candidate, requires explicit approval, then detects schema evolution and rejects stale replay. See the [ontology lifecycle guide](examples/reflex-builder/ontology-lifecycle/README.md) and [observed demo results](examples/reflex-builder/ontology-lifecycle/RESULTS.md).
+
 ```bash
 uv run --extra news reflex news-watch --portfolio examples/news-watch/portfolio.json
 ```

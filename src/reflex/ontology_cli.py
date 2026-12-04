@@ -555,6 +555,34 @@ def main(argv: list[str] | None = None) -> int:
         help="send only this table.field profile to the model; repeat to focus the authoring prompt")
     interpret_parser.add_argument("--focus-fields-file",
         help="read focused table.field names one per line; blank lines and # comments are ignored")
+    lifecycle = sub.add_parser("lifecycle", help="profile, stage, replay, and explicitly approve an ontology version")
+    lifecycle_sub = lifecycle.add_subparsers(dest="lifecycle_command", required=True)
+    lifecycle_profile = lifecycle_sub.add_parser("profile", help="run the deterministic profile Lens and detect source changes")
+    lifecycle_profile.add_argument("--source", action="append", required=True)
+    lifecycle_profile.add_argument("--workspace", required=True)
+    lifecycle_profile.add_argument("--dataset-id", default="default")
+    lifecycle_profile.add_argument("--sample-limit", type=int, default=5000)
+    lifecycle_stage = lifecycle_sub.add_parser("stage", help="run one gated semantic authoring Reaction")
+    lifecycle_stage.add_argument("--workspace", required=True)
+    lifecycle_stage.add_argument("--dataset-id", default="default")
+    lifecycle_stage.add_argument("--goal", required=True)
+    lifecycle_stage.add_argument("--clarification", default="")
+    lifecycle_stage.add_argument("--source-context", default="")
+    lifecycle_stage.add_argument("--source-context-file")
+    lifecycle_stage.add_argument("--provider", choices=("codex", "openai"), default="codex")
+    lifecycle_stage.add_argument("--model")
+    lifecycle_stage.add_argument("--api-timeout", type=float, default=90)
+    for command, help_text in (("replay", "replay dependent deterministic validation Reactions"),
+                               ("approve", "explicitly approve a validated, fresh ontology")):
+        child = lifecycle_sub.add_parser(command, help=help_text)
+        child.add_argument("--workspace", required=True)
+        child.add_argument("--dataset-id", default="default")
+        child.add_argument("--candidate-id", required=True)
+    lifecycle_status = lifecycle_sub.add_parser("status", help="show active, staged, and stale ontology versions")
+    lifecycle_status.add_argument("--workspace", required=True)
+    lifecycle_status.add_argument("--dataset-id", default="default")
+    lifecycle_demo = lifecycle_sub.add_parser("demo", help="run a synthetic schema-evolution lifecycle using a labeled test double")
+    lifecycle_demo.add_argument("--workspace", default="/tmp/reflex-ontology-lifecycle-demo")
     prep.add_argument("--sample-limit", type=int, default=5000)
     prep.add_argument("--signal-entity", required=True)
     prep.add_argument("--signal-semantic", default="auto", help="semantic field; auto uses a uniquely profiled measure")
@@ -578,6 +606,30 @@ def main(argv: list[str] | None = None) -> int:
             result = prepare(args)
         elif args.command == "interpret":
             result = interpret(args)
+        elif args.command == "lifecycle":
+            from reflex.ontology_lifecycle import OntologyLifecycle, run_evolution_demo
+            if args.lifecycle_command == "demo":
+                result = run_evolution_demo(args.workspace)
+            else:
+                context = getattr(args, "source_context", "")
+                if getattr(args, "source_context_file", None):
+                    if context:
+                        raise ValueError("use either --source-context or --source-context-file")
+                    context = Path(args.source_context_file).expanduser().read_text(encoding="utf-8")
+                manager = OntologyLifecycle(args.workspace, args.dataset_id,
+                    sample_limit=getattr(args, "sample_limit", 5000))
+                if args.lifecycle_command == "profile":
+                    result = manager.profile(args.source)
+                elif args.lifecycle_command == "stage":
+                    result = manager.stage(goal=args.goal, clarification=args.clarification,
+                        provider=args.provider, model=args.model, api_timeout=args.api_timeout,
+                        source_context=context)
+                elif args.lifecycle_command == "replay":
+                    result = manager.replay(args.candidate_id)
+                elif args.lifecycle_command == "approve":
+                    result = manager.approve(args.candidate_id)
+                else:
+                    result = manager.status()
         elif args.command == "approve":
             result = approve(args.workspace)
         else:
