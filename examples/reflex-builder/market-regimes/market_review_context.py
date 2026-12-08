@@ -3,17 +3,19 @@ from dataclasses import replace
 from math import isclose, log1p
 from reflex.review_html import FeaturePresentation, ReviewDisplayContext
 from reflex.review_technical import TechnicalReviewContext
-from market_source import FEATURES
+from market_source import FEATURES, EUR, BTC
 
 CONTEXT = ReviewDisplayContext(
-    title="When did market prices start moving unusually?",
-    purpose="Review completed historical market hours where prices moved more sharply in the second half-hour than the earlier context and historical comparisons suggested.",
+    title="Which completed half-hours exceeded expected variability?",
+    purpose="Review large realized variability residuals after each half-hour is complete. This is a forecast-error review, not an economic regime detector or prediction of future price direction.",
     item_plural="completed market hours", item_singular="market hour",
     normal_explanation="REFLEX learns separate historical EUR/USD and BTC/USDT patterns. It compares each completed second half-hour with its expected price variability; variability is shown in basis points (100 bp = 1%).",
     reviewer_action="Inspect the minute prices, missing data or session changes and relevant market news; record whether the review lead was useful. Do not trade from this flag.",
     caveat="A flag is a historical review lead, not a prediction of a future move, a market regime label or trading signal. EUR timestamps are source-clock labels with unknown timezone; the markets are not synchronized.",
     group_explanation="Each market has its own learned reference and error scale. The shared review cutoff is calibrated across all eligible completed hours, not forced to give equal rates.",
     group_investigation="Check each market's volatility environment and market-data coverage before changing the review budget.",
+    review_intent="forecast_error_review", reference_kind="historical",
+    group_labels={EUR:"EUR/USD (source clock)",BTC:"BTC/USDT (UTC)"},
     features={FEATURES[0]: FeaturePresentation(label="Second-half price variability",title="Unexpectedly high price variability",display_unit="bp",decimals=1,
                   investigation="Inspect the minute-by-minute prices and any documented news or data issue during this completed half-hour. Compare with the prior half-hour, not unrelated assets.")}
 )
@@ -38,12 +40,13 @@ def _selection_explanation(report):
     context_loss = context["selection_penalized_log_mae"]
     loss_improvement = 100*(1-raw[2]/raw[1])
     selected = report["candidate_selection"]["selected_candidate"].rsplit("@", 1)[-1]
+    revision=diagnostics.get("staging_revision")
     explanation += (
         f"Measured selection losses before the surcharge: median {raw[0]:.6f}, "
         f"context {raw[1]:.6f}, signature {raw[2]:.6f}. Signature loss reduction is "
         f"{loss_improvement:.3f}%; its penalized loss is {penalty:.8f}, versus "
         f"context {context_loss:.8f} (difference {abs(context_loss-penalty):.8f}). "
-        f"The selected candidate is {selected}. This is a tiny distinction, not established "
+        f"The current report uses {selected}. This is a tiny distinction, not established "
         "signature superiority. "
     )
     held = [row["heldback_balanced_log_mae"] for row in (median, context, signature)]
@@ -71,6 +74,14 @@ def _selection_explanation(report):
             f"Measured earlier-half extraction without→with signature: {timings}. "
             "The shared data contract records path area even for cheaper candidates; these timing "
             "tests isolate optional extraction work. "
+        )
+    if revision:
+        explanation += (
+            f"Original selection chose the signature by the tiny penalized margin. Its {revision['signature_flags']} "
+            f"flags overlap {revision['shared_flags']} of the {revision['context_flags']} simple context flags: "
+            f"{revision['signature_only']} additional signature-only flags. The lower-complexity context model "
+            "is now staged for human review; this is a post-hoc decision on the archived holdout, not a fresh "
+            "prospective validation or automatically approved live model. "
         )
     return explanation + "These are one-machine historical diagnostics, not investment results."
 
@@ -191,6 +202,14 @@ def review_context(report):
         ),
     )
     context = replace(CONTEXT,technical=technical)
+    revision=diag.get("staging_revision")
+    if revision:
+        context=replace(context,material_finding=(
+            f"Simple recent context flagged {revision['context_flags']} completed hours. "
+            f"All {revision['signature_flags']} signature flags were already captured "
+            f"({revision['signature_only']} additional flags). Stage the cheaper candidate "
+            "for review, not automatic approval."
+        ))
     if report["candidate_selection"]["selected_candidate"].endswith("@median-v1"):
         context = replace(context,normal_explanation=(
             "REFLEX learns separate historical EUR/USD and BTC/USDT typical variability. "

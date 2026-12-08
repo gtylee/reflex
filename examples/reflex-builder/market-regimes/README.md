@@ -1,6 +1,21 @@
 # REFLEX market-regime review demo
 
-## What does it do?
+## Update: two separate review questions
+
+This original study is a **completed forecast-residual review**, not a
+sustained economic regime detector. Keep the archived result intact and
+stage the simpler recent-context model for review using the new
+`reframe_forecast.py` command: all 14 signature flags were contained in
+the simple model's 15 flags, so signatures add no distinct review leads
+on this historical slice. This is a post-holdout staging recommendation,
+not fresh acceptance.
+
+See [SHOCKS.md](SHOCKS.md) for the separate full-hour, past-only rolling
+volatility shock and persistence demo with real BTC onset/recovery chart,
+three candidate workload comparisons, and actual checkpointed raw-to-window
+replay. It preserves the original run and does not approve a live lens.
+
+## What does the original study do?
 
 This example asks a deliberately answerable question: *which completed market
 hours had unexpectedly high variability compared with their earlier context
