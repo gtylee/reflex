@@ -125,28 +125,36 @@ class EventListener:
         db.row_factory=sqlite3.Row;db.execute("PRAGMA busy_timeout=20000")
         return db
 
+    @staticmethod
+    def _publish_in_transaction(db:sqlite3.Connection,topic:str,event:NativeEvent)->dict[str,Any]:
+        """Append or deduplicate inside the caller's existing write transaction."""
+        if not db.in_transaction:raise RuntimeError("topic append requires a write transaction")
+        topic=_valid_name(topic,"topic")
+        if not isinstance(event,NativeEvent):raise TypeError("only normalized NativeEvent records can be published")
+        encoded=_json(event);digest=sha256(encoded.encode()).hexdigest()
+        matches=db.execute("SELECT sequence,topic,payload_sha256 FROM topic_events WHERE event_id=? ORDER BY sequence",(event.event_id,)).fetchall()
+        if len(matches)>1:
+            raise ValueError(f"legacy event ID {event.event_id!r} is ambiguous across topics; preserve and review its lineage")
+        prior=matches[0] if matches else None
+        if prior:
+            if prior["topic"]!=topic:
+                raise ValueError(f"global event ID {event.event_id!r} is already assigned to topic {prior['topic']!r}")
+            if prior["payload_sha256"]!=digest:raise ValueError("topic event ID reused with different content")
+            db.execute("UPDATE topic_events SET publish_attempts=publish_attempts+1 WHERE event_id=?",(event.event_id,))
+            return {"topic":topic,"event_id":event.event_id,"sequence":prior["sequence"],"duplicate":True}
+        cur=db.execute("INSERT INTO topic_events(topic,event_id,payload_sha256,payload_json,published_at) VALUES(?,?,?,?,?)",
+            (topic,event.event_id,digest,encoded,datetime.now(timezone.utc).isoformat()))
+        return {"topic":topic,"event_id":event.event_id,"sequence":int(cur.lastrowid),"duplicate":False}
+
     def publish(self,topic:str,event:NativeEvent)->dict[str,Any]:
         topic=_valid_name(topic,"topic")
-        if not isinstance(event,NativeEvent): raise TypeError("only normalized NativeEvent records can be published")
-        encoded=_json(event);digest=sha256(encoded.encode()).hexdigest()
+        if not isinstance(event,NativeEvent):raise TypeError("only normalized NativeEvent records can be published")
         with closing(self.connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                matches=db.execute("SELECT sequence,topic,payload_sha256 FROM topic_events WHERE event_id=? ORDER BY sequence",(event.event_id,)).fetchall()
-                if len(matches)>1:
-                    raise ValueError(f"legacy event ID {event.event_id!r} is ambiguous across topics; preserve and review its lineage")
-                prior=matches[0] if matches else None
-                if prior:
-                    if prior["topic"]!=topic:
-                        raise ValueError(f"global event ID {event.event_id!r} is already assigned to topic {prior['topic']!r}")
-                    if prior["payload_sha256"]!=digest:raise ValueError("topic event ID reused with different content")
-                    db.execute("UPDATE topic_events SET publish_attempts=publish_attempts+1 WHERE event_id=?",(event.event_id,))
-                    db.execute("COMMIT")
-                    return {"topic":topic,"event_id":event.event_id,"sequence":prior["sequence"],"duplicate":True}
-                cur=db.execute("INSERT INTO topic_events(topic,event_id,payload_sha256,payload_json,published_at) VALUES(?,?,?,?,?)",
-                    (topic,event.event_id,digest,encoded,datetime.now(timezone.utc).isoformat()))
-                sequence=int(cur.lastrowid);db.execute("COMMIT")
-                return {"topic":topic,"event_id":event.event_id,"sequence":sequence,"duplicate":False}
+                result=self._publish_in_transaction(db,topic,event)
+                db.execute("COMMIT")
+                return result
             except BaseException:
                 if db.in_transaction:db.execute("ROLLBACK")
                 raise

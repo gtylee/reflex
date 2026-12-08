@@ -293,7 +293,37 @@ def main(argv:list[str]|None=None)->int:
     demo.add_argument("--workspace",type=Path)
     stream=sub.add_parser("stream-demo",help="release held-back JSONL events through the source adapter and approved topic listener")
     stream.add_argument("--workspace",type=Path)
+    case_demo=sub.add_parser("case-demo",help="release held-back activities, assemble explicit cases and review completions")
+    case_demo.add_argument("--workspace",type=Path)
+    init=sub.add_parser("case-init",help="register an explicitly approved bounded case intake")
+    init.add_argument("--listener-db",type=Path,required=True)
+    init.add_argument("--config",type=Path,required=True)
+    init.add_argument("--approved-by",required=True)
+    for action in ("case-poll","case-status"):
+        case=sub.add_parser(action,help="consume or inspect a durable case intake")
+        case.add_argument("--listener-db",type=Path,required=True)
+        case.add_argument("--intake-id",required=True)
+        if action=="case-poll":case.add_argument("--limit",type=int,default=100)
     args=parser.parse_args(argv)
+    if args.action=="case-demo":
+        from reflex.case_intake_demo import run as run_case_demo
+        result=run_case_demo(args.workspace)
+        print(json.dumps({key:result[key] for key in (
+            "status","workspace","release_batches","completed_cases","review_count",
+            "duplicate_publish","case_intake_status","batch_match","runtime_model_calls",
+            "external_actions","report")},indent=2))
+        return 0 if result["status"]=="complete" else 1
+    if args.action in {"case-init","case-status","case-poll"}:
+        from reflex.case_intake import CaseIntake, CaseIntakeConfig
+        listener=EventListener(args.listener_db)
+        if args.action=="case-init":
+            config=CaseIntakeConfig.model_validate_json(args.config.read_bytes())
+            result=CaseIntake.approve(listener,config,approved_by=args.approved_by).status()
+        else:
+            intake=CaseIntake(listener,args.intake_id)
+            result=intake.poll(limit=args.limit) if args.action=="case-poll" else intake.status()
+        print(json.dumps(result,indent=2))
+        return 1 if result.get("paused") else 0
     if args.action=="stream-demo":
         result=run_append_only_stream(args.workspace)
         print(json.dumps({"result":result["result"],"released_batches":result["released_batches"],
