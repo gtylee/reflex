@@ -109,13 +109,13 @@ def context_for_report(report):
     flags, total = replay.get("alert_count", 0), replay.get("observation_count", 0)
     groups = [row for row in replay.get("groups", [])
               if row["group"] in warning_groups and row.get("alert_count", 0) > 0]
-    finding = f"{flags:,} of {total:,} applications warrant review."
+    finding = f"{flags:,} of {total:,} marked."
     material_finding = None
     if groups and flags and total:
         group = max(groups, key=lambda row: row["alert_count"])
         material_finding = (f"One comparison group produced {group['alert_count']:,} of the "
                             f"{flags:,} reviews, from only {group['row_count']:,} of {total:,} applications.")
-        finding += f" {group['alert_count']:,} flags came from one group of {group['row_count']:,} cases."
+        finding += f" {group['alert_count']:,} from one group of {group['row_count']:,}."
     example = ""
     exemplar = next((row for row in report.get("flagged_examples_by_driver", [])
                      if row.get("principal_driver") == "duration_hours"), None)
@@ -123,14 +123,13 @@ def context_for_report(report):
         actual = (exemplar.get("feature_values") or {}).get("duration_hours")
         reference = (exemplar.get("reference_values") or {}).get("duration_hours")
         if isinstance(actual, (int, float)) and isinstance(reference, (int, float)):
-            example = (f"One application took {actual/24:,.1f} days versus {reference/24:,.1f} days "
-                       "in its assigned historical group.")
+            example = (f"One case took {actual/24:,.1f} days; the assigned reference was {reference/24:,.1f} days.")
     summary = ReviewSummary(
-        purpose="Review completed loan applications for unusual timing, offers or repeated work.",
+        purpose="Review completed loans for unusual waits, offers or repeated work.",
         finding=finding,
-        normal="Groups use all six completed-case measurements, including duration; not pre-defined customer or process categories.",
-        action="Inspect the case history, check unusual steps or waits, and record whether follow-up is needed.",
-        limit="Unusual is not proof of an error or fraud; there are no independent anomaly labels.",
+        normal="Groups use all six scored measurements, including duration, not pre-defined categories.",
+        action="Inspect histories; decide whether follow-up is needed.",
+        limit="Flags are not proof of error; no independent anomaly labels.",
         example=example,
     )
     return replace(BPI_REVIEW_CONTEXT, material_finding=material_finding, quick_summary=summary)
