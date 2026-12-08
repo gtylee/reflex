@@ -10,8 +10,8 @@ BPI_REVIEW_CONTEXT = ReviewDisplayContext(
     purpose="Review completed loan applications for unusual timing, offers or repeated work.",
     item_singular="application",
     item_plural="applications",
-    normal_explanation=("Compare each application with earlier ones that took similar amounts of work. "
-                        "Typical values are comparisons, not limits."),
+    normal_explanation=("The same six completed-case measurements, including elapsed time, determine the historical group. "
+                        "Typical values are comparisons, not limits; this is not a like-for-like comparison using pre-known categories."),
     reviewer_action="Open the case history, check the unusual steps or waiting time and record whether follow-up is needed.",
     caveat="A flag is not a judgment about the customer, an error, fraud, or a loan decision.",
     group_explanation=("Applications are compared with earlier cases grouped by similarities in process counts "
@@ -23,7 +23,8 @@ BPI_REVIEW_CONTEXT = ReviewDisplayContext(
                             "by application ID and construct one six-feature row after the case is complete. Exclude the "
                             "five outcome-status activity types (A_Cancelled, A_Denied, O_Accepted, O_Cancelled and O_Refused) "
                             "from feature construction and supporting evidence; completion time can still use the final recorded event. "
-                            "The source includes activity and resource identifiers, not a diagnosis of workflow problems."),
+                            "The source includes activity and resource identifiers, not a diagnosis of workflow problems. "
+                            "Total events equal distinct activity types plus repeated instances, so those three features represent an exactly redundant family."),
         split_explanation=("Split the applications in order of their completion time, keeping equal completion times together. "
                            "An application may have started before another block's completion date; the split is by completion, "
                            "not by the first event. Each case and its evidence belong to only one block."),
@@ -39,8 +40,9 @@ BPI_REVIEW_CONTEXT = ReviewDisplayContext(
         grouping_explanation=("For the clustered candidate, K-means learns up to four centres in the scaled six-feature "
                               "space from training data. At scoring time, assign the case to the centre with the smallest "
                               "mean absolute normalized distance. The corresponding reference values are that centre "
-                              "converted back to original units. A centre is a statistical summary, not a real application, "
-                              "business category, or explanation of why the journey was unusual."),
+                              "converted back to original units. The same six measurements, including elapsed time, both assign the group and drive the score. "
+                              "A longer case can move itself to a slower comparison group, reducing its time gap. These are not independently defined, pre-known peer groups. "
+                              "A centre is a statistical summary, not a real application, business category, or explanation of why the journey was unusual."),
         scaling_explanation=("Hours and counts are not directly comparable. For each feature, use the training median "
                              "and a robust spread: 1.4826 multiplied by the median absolute deviation (MAD), which is "
                              "the median distance of the training values from their median. The factor makes MAD broadly "
@@ -98,16 +100,37 @@ BPI_REVIEW_CONTEXT = ReviewDisplayContext(
 
 
 def context_for_report(report):
-    """Use recorded group receipts for the headline; never hard-code a case count."""
+    """Use actual replay evidence for a short, truthful opening and workload."""
+    from reflex.review_html import ReviewSummary
+
     warning_groups = {row["group"] for row in report.get("calibration", {}).get("groups", [])
                       if row.get("warning")}
     replay = report.get("replay", {})
+    flags, total = replay.get("alert_count", 0), replay.get("observation_count", 0)
     groups = [row for row in replay.get("groups", [])
               if row["group"] in warning_groups and row.get("alert_count", 0) > 0]
+    finding = f"{flags:,} of {total:,} applications warrant review."
     material_finding = None
-    if groups and replay.get("alert_count") and replay.get("observation_count"):
+    if groups and flags and total:
         group = max(groups, key=lambda row: row["alert_count"])
         material_finding = (f"One comparison group produced {group['alert_count']:,} of the "
-                            f"{replay['alert_count']:,} reviews, from only {group['row_count']:,} of "
-                            f"{replay['observation_count']:,} applications.")
-    return replace(BPI_REVIEW_CONTEXT, material_finding=material_finding)
+                            f"{flags:,} reviews, from only {group['row_count']:,} of {total:,} applications.")
+        finding += f" {group['alert_count']:,} flags came from one group of {group['row_count']:,} cases."
+    example = ""
+    exemplar = next((row for row in report.get("flagged_examples_by_driver", [])
+                     if row.get("principal_driver") == "duration_hours"), None)
+    if exemplar:
+        actual = (exemplar.get("feature_values") or {}).get("duration_hours")
+        reference = (exemplar.get("reference_values") or {}).get("duration_hours")
+        if isinstance(actual, (int, float)) and isinstance(reference, (int, float)):
+            example = (f"One application took {actual/24:,.1f} days versus {reference/24:,.1f} days "
+                       "in its assigned historical group.")
+    summary = ReviewSummary(
+        purpose="Review completed loan applications for unusual timing, offers or repeated work.",
+        finding=finding,
+        normal="Groups use all six completed-case measurements, including duration; not pre-defined customer or process categories.",
+        action="Inspect the case history, check unusual steps or waits, and record whether follow-up is needed.",
+        limit="Unusual is not proof of an error or fraud; there are no independent anomaly labels.",
+        example=example,
+    )
+    return replace(BPI_REVIEW_CONTEXT, material_finding=material_finding, quick_summary=summary)

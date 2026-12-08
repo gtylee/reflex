@@ -201,3 +201,71 @@ The staged diagnostic becomes a separate section of `review-dashboard.html`;
 `candidate-diagnostics.json` preserves the evidence. A real layperson usability
 review is still required; rendering at mobile width and content tests are not
 human acceptance.
+
+### Feature ablation and honest group assignment
+
+The full archive has the exact identity `event_count = activity_count +
+rework_count` in all 31,509 scored applications. Therefore three of six
+positions in the original mean-absolute-distance score belong to the same
+count family. The following staged experiment removes the total, retains
+both distinct and repeated counts and compares the old and new models **on
+one common five-coordinate selection metric**: the median of each case's
+mean absolute standardized reference residual over duration, distinct
+activities, distinct resources, offers and repeated activities. All models
+use the identical earlier-fit scales for that common measure. The original
+six-feature score, its cutoff and its 165 flags are not changed. Each
+alternative calibrates its own score on the same 7,720 cases. Its raw
+score/cutoff (dimension five or six) is not compared across dimensions.
+
+```sh
+uv run python examples/reflex-builder/bpi2017/compare_ablation.py \
+  ".reflex-bpi2017/raw/BPI Challenge 2017.xes.gz" \
+  .reflex-bpi2017/builder-run/lens.json \
+  .reflex-bpi2017/staged-candidate-comparison/workflow-review-report.json \
+  .reflex-bpi2017/builder-run/case-scores.csv \
+  .reflex-bpi2017/staged-feature-ablation
+```
+
+| Grouping and score | Common five-coordinate proxy | Held-back reviews / 6,018 | Overlap with serving 165 |
+|---|---:|---:|---:|
+| Pooled five | .67013 | 173 | 83 |
+| Serving K-means six | .38776 | 165 | 165 |
+| K-means five (drop total) | .39641 | 152 | 138 |
+| GMM six | .38096 | 163 | 103 |
+| GMM five (drop total) | .46402 | 187 | 86 |
+| K-means five, duration excluded from grouping | .40945 | 160 | 130 |
+
+All six gave 154 calibration flags. Removing the total from K-means reduces
+exact redundant weighting, changes 14 reviewed cases in and 27 out, and
+increases the common reference-distance proxy slightly. GMM's small earlier
+advantage is not robust to dropping the redundant coordinate. These are
+operational disagreements, **not** label-based accuracy estimates. The
+remaining five variables need not be statistically independent.
+
+The original K-means group is chosen using the *same completed-case six
+measurements it scores*, including elapsed time. It is not a peer type known
+independently of the case's outcome or duration. With the serving centres
+held fixed, removing only duration from assignment changes 92 of 685
+held-back cases above the calibration duration p90 (839.42 hours / 35 days).
+All 92 had smaller duration residuals when duration could choose its own
+group. One unflagged archived case took 38.7 days, against 31.8 days in its
+chosen group and 11.7 days in the group selected without using duration. This
+is an assignment-only diagnostic, **not an alternative calibrated flag**.
+The separate duration-blind K-means fits four non-duration features to
+training groups, sets their duration references from assigned training
+cases, and scores all five features including duration. It marks 117 of
+those 685 longer cases, compared with the serving model's 113.
+
+The XES trace fields `ApplicationType`, `LoanGoal` and `RequestedAmount`
+are present on all 31,509 traces, but do not have attribute availability
+or revision timestamps. Their names and presence do not prove they were
+pre-known and immutable at the relevant process decision time. The ablation
+therefore does not use them to invent independent business categories, nor
+does it use outcomes or labels. The duration-blind option remains an
+end-of-process comparison of observed work counts; it is not certified
+like-for-like segmentation. Review the actual disagreements before creating
+and approving any new serving candidate.
+
+The new report adds a separate `feature_ablation` section and a compact
+business opening backed by the existing historical and BAU receipts. A real
+operations colleague's usability and usefulness review remains outstanding.
