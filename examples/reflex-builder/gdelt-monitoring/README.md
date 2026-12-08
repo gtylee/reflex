@@ -117,3 +117,62 @@ The HTML was rendered at an actual 390 px viewport; all decision-relevant
 text fit without horizontal clipping. **Human usability testing and
 approval remain pending.** No always-on external feed, automatic refresh,
 training deployment, external actions or real-time service are configured.
+
+## Why no more models yet? Time-series playbook
+
+There are many publishers but only **one point in time**. A publisher
+concentrating on economics could simply be a business news specialist.
+Clustering the 280 publishers would describe differences *within this
+release*, not unusual change from a historical norm. There is no earlier
+training period, later calibration or untouched future test: no candidate
+has won a statistical competition. The fixed majority policy is displayed
+as a worked calculation, not a fitted anomaly score. Of 280 publisher
+labels, 238 are abstentions (not assessed), not 238 negative results.
+83.3% means 10 of 12 metadata records tagged economics, not an 83.3%
+chance of an economic event.
+
+Once comparable real releases are available, start with the cheapest
+historical median/robust-spread baseline; try time-of-day/weekday profiles
+and publisher-specific references only with sufficient repeated support,
+and rolling/lightweight models only if measured incremental value warrants
+them. Several weeks of complete, consistently interpreted release windows
+(e.g., eight to twelve weeks as an initial investigation) are preferable
+to one cross-section. Account for missing archives, changes in source
+coverage, duplicated/syndicated reporting and missing theme tags. Split
+by actual time: fit, later training selection, later calibration, and a
+later untouched evaluation. Fifty eligible calibration observations at a
+2% target give just one nominal tail slot; correlated reports reduce
+effective support, so do not assume that is adequate. Report workload,
+stability, eligible and abstained denominators; accuracy needs independent
+outcomes or human judgements. All these candidate comparisons are **not
+run** in the single-release demo.
+
+The shared review now includes actual **playable saved batch receipts**:
+each recorded source cursor, cumulative topic decisions/assessment count,
+review count, and new finding from that batch. The last two receipts show
+the duplicate (cursor advances, no extra decision), followed by the
+explicitly synthetic changed-field record (cursor stops). The ontology
+section shows the prior staged interpretation and zero approved joins.
+
+An eventual ongoing connector would consume the upstream release manifest
+and remember the last fully committed archive timestamp/digest. Restart
+would catch up missing complete archives in order, verifying digests
+before scoring; only advance the release cursor after all decisions
+commit. A repeated identical source ID is a retry; source revisions or
+schema drift pause for approval. Track feed freshness, backlog and errors.
+This is a proposed upstream manifest/catch-up design, **not implemented
+or live**. The local held-back file/topic checkpoint is what this demo
+actually demonstrates.
+
+To revise presentation without a new retrieval or runtime replay, rerender
+the exact saved receipt directory. The reader rechecks policy identity,
+source archive digest, aggregate and observation IDs/payloads, duplicate
+and synthetic stop receipts; it records hashes of every input used.
+
+    uv run python examples/reflex-builder/gdelt-monitoring/render_review.py \
+      --receipt .reflex-gdelt-monitoring/20261203210000 \
+      --output .reflex-gdelt-monitoring/readable-review
+
+The original source/ledger receipts are unchanged. The revised output
+contains HTML and the report JSON only; no new events, external requests,
+fitted model or approvals are created.

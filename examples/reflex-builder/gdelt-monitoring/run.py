@@ -12,7 +12,6 @@ from reflex.event_listener import EventListener
 from reflex.runtime import ReactionRuntime
 from reflex.streaming import AppendOnlyJsonlSource, IncrementalEventPull, StreamCheckpointStore, event_schema
 
-from dashboard import add_dashboard_sections
 from ontology import source_ontology
 from lens import POLICY, bind, observation_id, policy_digest, score_payload, register_schema
 from report import make_report
@@ -178,10 +177,9 @@ def run(archive: Path, out: Path, discovery_summary: Path | None = None) -> dict
     ontology=source_ontology(profile,discovery_summary)
     _write(out/"ontology-result.json",ontology)
     observations,evidence=replay(events,out,archive)
-    report,html=make_report(events,observations,profile,evidence)
-    report["ontology"]=ontology
+    report,html=make_report(events,observations,profile,evidence,ontology)
     _write(out/"review.json",report)
-    (out/"review.html").write_text(add_dashboard_sections(html,ontology,evidence),encoding="utf-8")
+    (out/"review.html").write_text(html,encoding="utf-8")
     return {"source":profile,"review":{k:report["replay"][k] for k in
             ("observation_count","alert_count","observed_alert_rate","all_publisher_observations","abstentions")},
             "stream":{"baseline_exact_payload_match":evidence["baseline_exact_payload_match"],

@@ -65,11 +65,41 @@ def test_rule_majority_ties_low_support_and_actual_listener_replay(tmp_path):
     assert replay["runtime_llm_calls"]==0 and replay["external_actions"] is False
     html=(out/"review.html").read_text()
     assert "There is no historical baseline" in html and "Fixed illustrative majority rule" in html
-    assert "What the source means (ontology)" in html and "Zero approved joins" in html
-    assert "Synthetic schema-control row" in html and "How the local intake ran" in html
-    assert "Held-back arrival demonstration, not a live feed" in html
+    assert "What REFLEX knows about the data" in html and "Approved joins between feeds" in html
+    assert "Synthetic schema-control row" in html and "Watch new data arrive" in html
+    assert "real recorded demo run, not a live service" in html
+    assert "not assessed, not negative results" in html
+    assert "not the probability of an economic event" in html
+    assert "Why did REFLEX not try more models yet?" in html
+    assert "Plan only — not built or live" in html
+    assert all(row["candidate"] for row in audit["time_series_playbook"]["candidates_not_run"])
+    assert audit["candidate_selection"]["candidates"]==[]
+    batches=audit["bau"]["batches"]
+    assert [b["decision_cursor"] for b in batches]==[4,4,4]
+    assert [b["source_records"] for b in batches]==[4,1,1]
+    assert [b["reviews"] for b in batches]==[1,1,1]
+    assert sum(len(b["new_reviews"]) for b in batches)==1
+    assert audit["ontology"]["approved_relationships"]==[]
+
     assert "https://example.invalid" not in html
     assert "https://example.invalid" not in (out/"released-aggregates.jsonl").read_text()
+    revised=tmp_path/"rerendered"
+    render=DEMO.with_name("render_review.py")
+    result=subprocess.run([sys.executable,str(render),"--receipt",str(out),"--output",str(revised)],
+        capture_output=True,text=True,cwd=ROOT,env={**os.environ,"PYTHONPATH":str(ROOT/"src")},timeout=30)
+    assert result.returncode==0,result.stderr
+    revised_audit=json.loads((revised/"review.json").read_text())
+    assert revised_audit["bau"]==audit["bau"] and revised_audit["replay"]==audit["replay"]
+    assert revised_audit["presentation_receipt"]["mode"]=="rerender saved receipt; no new intake or external fetch"
+    assert not (revised/"events.duckdb").exists()
+    tampered=json.loads((out/"observations.json").read_text())
+    tampered[0]["payload"]["economic_share"]=.999
+    (out/"observations.json").write_text(json.dumps(tampered))
+    rejected=tmp_path/"rejected"
+    bad=subprocess.run([sys.executable,str(render),"--receipt",str(out),"--output",str(rejected)],
+        capture_output=True,text=True,cwd=ROOT,env={**os.environ,"PYTHONPATH":str(ROOT/"src")},timeout=30)
+    assert bad.returncode!=0 and "differs from its scored evidence" in bad.stderr
+    assert not rejected.exists()
 
 
 @pytest.mark.parametrize("rows",[
