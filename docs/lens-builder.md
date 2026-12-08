@@ -127,6 +127,64 @@ candidate code independently installable and makes the trust boundary explicit.
 frozen cutoff; an application can adapt those records to a Reaction or another
 host interface.
 
+## Human review and time-series evidence
+
+Use [the time-series playbook](../skills/reflex-builder/references/time-series-playbook.md)
+for measurements or events with temporal context. The current builder enforces
+disjoint evidence and one positive window per feature row; it does not yet
+model forecast origin, available-at time or separate rolling context and
+target evidence. A future role-aware row contract needs a separate leakage
+and intake acceptance gate, not a relaxed disjoint-evidence check.
+
+`reflex.review_html.render_lens_review_html(report, context=...)` presents a
+business-first review. A `ReviewDisplayContext` should provide the real
+business question, purpose, expected/reference behaviour, reviewer action,
+and limitation. Supply reviewed feature labels and familiar display units.
+Optional fields make the claims explicit:
+
+- `review_intent`: `anomaly_review` (default), `forecast_error_review` (completed
+  target and residual), `regime_review` (declared sustained changes), or
+  `rule_review`. This is a review-count renderer, not a forecast publication
+  contract. A real forecast must separately record its origin, horizon,
+  prediction and evaluation.
+- `reference_kind`: `historical` (default for existing fitted examples),
+  `same_capture` (a recorded comparison in one release, not historical
+  normality), or `none`. Where a fixed rule has no fitted reference, do not
+  invent a normal value to fill a card. A `same_capture_comparison` observation
+  can supply the actual unflagged example.
+- `material_finding`: one short, measured, evidence-backed headline sentence.
+  `group_labels` maps raw group identifiers to domain-approved display names;
+  the precise identifier remains in audit details.
+
+When applicable, attach optional report evidence rather than styling raw
+implementation output as a human answer:
+
+- `candidate_diagnostics`: `summary` and `rows` containing `label` and
+  optional `selection_proxy`, `calibration_reviews`, `heldback_reviews`,
+  `overlap_with_approved`, `fit_seconds`, `score_ms_per_case`, `note`.
+  The renderer separates these diagnostics from the approved candidate.
+  Explain when metrics or costs are not directly comparable.
+- `temporal_contract`: `summary`, `fields` (list of `{label, value}`
+  objects), and `limitations`. Show the actual clock, availability,
+  window/target and gap semantics, including unknowns.
+- `incident_summary`: `summary`, `metrics` (list of `{label, value}`),
+  and `limitations`. Report point versus episode workload only when the
+  application defined and measured these distinct units.
+- `ontology`: measured `facts`, semantic `mappings`, `derived_features`
+  and limitations. `bau`: recorded `batches`, exact durable checkpoints,
+  batch-comparison result, runtime LLM calls and external-action status.
+  Set `observation_grain` to `case` (default), `event` or `window` so an
+  event-level demo isn't described as buffering open business cases.
+
+These are reporting contracts; supplying metadata alone does not implement
+a new detector, ontology validation, rolling-window engine or incident
+policy. Keep source facts, hypotheses, forecasts, review scores and
+operational receipts separate. Missing evidence must remain visible, and
+the full source IDs, fit information, calculations and exact policy identity
+must remain auditable. Render at phone width and ask a lay reviewer to
+explain the question, finding, comparison, next action and limitations
+before calling the report human-ready.
+
 ## Handoff from an event stream to a completed-case Lens
 
 The [bounded case-intake adapter](case-intake.md) consumes normalized activity

@@ -64,9 +64,13 @@ def _features(report: Mapping[str, Any]) -> str:
 
 def _splits(report: Mapping[str, Any]) -> str:
     splits = report.get("data_splits", {})
-    fit = splits.get("fit", {}).get("fit_row_count")
-    selection = splits.get("selection", {}).get("selection_row_count")
-    calibration = splits.get("calibration", {}).get("calibration_row_count")
+    if report.get("lens", {}).get("fitted_package") is False:
+        count = report.get("replay", {}).get("observation_count")
+        return (f"<p>No historical fitting, candidate-selection block or calibration is recorded. "
+                f"The saved rule review covers {_num(count, 0)} eligible observations.</p>")
+    fit = (splits.get("fit") or {}).get("fit_row_count")
+    selection = (splits.get("selection") or {}).get("selection_row_count")
+    calibration = (splits.get("calibration") or {}).get("calibration_row_count")
     holdout = report.get("replay", {}).get("observation_count")
     stages = (
         ("1", fit, "Fit", "Learn each candidate using the first training block."),
@@ -79,7 +83,7 @@ def _splits(report: Mapping[str, Any]) -> str:
         f'<b>{_text(label)}</b><p>{_text(description)}</p></li>'
         for number, count, label, description in stages)
     refit_note = ""
-    if isinstance(fit, int) and isinstance(selection, int):
+    if report.get("report_format") == "reflex.lens-review.v1" and isinstance(fit, int) and isinstance(selection, int):
         refit_note = (f"<p>The winning candidate is refitted on the combined "
                       f"<strong>{_num(fit + selection, 0)}</strong> training cases before calibration. "
                       "Held-back cases are never used to choose the model or set its cutoff.</p>")
@@ -193,6 +197,9 @@ def _cutoff(report: Mapping[str, Any]) -> str:
             threshold = next(iter(cutoffs))
     count = calibration.get("row_count")
     flags = calibration.get("actual_alert_count")
+    if report.get("lens", {}).get("fitted_package") is False:
+        return (f'<p>Recorded rule cutoff: <strong>{_num(threshold, 5)}</strong>.</p>'
+                '<p>No empirical calibration or historical review-budget target was recorded.</p>')
     actual_rate = flags / count if isinstance(count, int) and count and isinstance(flags, int) else None
     return (
         f'<p>Recorded cutoff: <strong>{_num(threshold, 5)}</strong>. Target review rate: '
@@ -230,8 +237,39 @@ def _group_concentration(report: Mapping[str, Any]) -> str:
             'Review the group’s cases before changing the model or cutoff.</p></div>')
 
 
+def render_candidate_diagnostics(report: Mapping[str, Any]) -> str:
+    """Optional staged alternatives, kept separate from the approved winner."""
+    diagnostics = report.get("candidate_diagnostics")
+    if not diagnostics:
+        return ""
+    columns = (
+        ("selection_proxy", "Selection measure"),
+        ("calibration_reviews", "Reviews in calibration"),
+        ("heldback_reviews", "Reviews in held-back data"),
+        ("overlap_with_approved", "Same reviews as approved model"),
+        ("fit_seconds", "Fit time (seconds)"),
+        ("score_ms_per_case", "Score time (ms per observation)"),
+    )
+    rows = []
+    for row in diagnostics.get("rows", []):
+        stats = "".join(
+            f'<li><span>{_text(label)}</span><strong>{_text(row[key])}</strong></li>'
+            for key, label in columns if key in row and row[key] is not None)
+        note = f'<p>{_text(row["note"])}</p>' if row.get("note") else ""
+        rows.append(f'<div class="tech-step"><h4>{_text(row["label"])}</h4>'
+                    f'<ul class="observed-values">{stats}</ul>{note}</div>')
+    return ('<div class="candidate-diagnostics"><h3>Other approaches we compared</h3>'
+            f'<p>{_text(diagnostics.get("summary"))}</p>'
+            '<p class="note">These are separately recorded diagnostics, not automatic changes to the approved model.</p>'
+            + "".join(rows) + "</div>")
+
+
+
 def render_technical_walkthrough(report: Mapping[str, Any], context: TechnicalReviewContext) -> str:
     """Render an open, readable technical layer between business review and raw audit."""
+    fitted = report.get("lens", {}).get("fitted_package") is not False
+    split_heading = "2. Learn, select, calibrate, then replay" if fitted else "2. What historical data was available"
+    candidate_heading = "3. Why this candidate won" if fitted else "3. Why this rule was used"
     verdict_count = len(report.get("reviewer_verdicts", []))
     feedback = (f"<p>{verdict_count:,} reviewer verdicts are included in this saved report.</p>"
                 if verdict_count else "<p>No reviewer verdicts have been recorded in this saved report.</p>")
@@ -239,8 +277,8 @@ def render_technical_walkthrough(report: Mapping[str, Any], context: TechnicalRe
         '<section class="technical" id="method"><p class="eyebrow">Method · validation · interpretation</p>'
         '<h2>How REFLEX actually works</h2>'
         + _narrative("1. What goes into the lens", context.source_explanation, _features(report))
-        + _narrative("2. Learn, select, calibrate, then replay", context.split_explanation, _splits(report))
-        + _narrative("3. Why this candidate won", context.candidate_comparison, _candidates(report, context))
+        + _narrative(split_heading, context.split_explanation, _splits(report))
+        + _narrative(candidate_heading, context.candidate_comparison, _candidates(report, context) + render_candidate_diagnostics(report))
         + _narrative("4. Compare to ordinary peer patterns", context.grouping_explanation)
         + _narrative("5. Put different features on a common scale", context.scaling_explanation,
                      _zero_scales(report, context))

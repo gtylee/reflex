@@ -32,7 +32,7 @@ def _ontology(ontology: Mapping[str, Any]) -> str:
         f'<p>{_text(ontology.get("source"))}</p>'
         '<h3>Measured source facts</h3>'
         f'<ul class="workflow-facts">{facts or "<li>No measured facts recorded.</li>"}</ul>'
-        '<h3>Semantic mapping and relationships</h3>'
+        '<h3>How the source fields are interpreted</h3>'
         '<p class="note">These mappings are the recorded interpretation used by the lens. '
         'Source facts and inferred or approved meanings are not the same thing.</p>'
         f'{mappings or "<p>No semantic mappings recorded.</p>"}'
@@ -41,13 +41,14 @@ def _ontology(ontology: Mapping[str, Any]) -> str:
         f'<p class="note">{_text(ontology.get("limitations"))}</p></section>')
 
 
-def _batch(batch: Mapping[str, Any], completed_label: str, index: int) -> str:
+def _batch(batch: Mapping[str, Any], completed_label: str, index: int, grain: str) -> str:
     metrics = [
-        ("New input receipts", batch.get("source_records")),
+        ("New input records", batch.get("source_records")),
         (completed_label, batch.get("completed_cases")),
-        ("Open cases", batch.get("open_cases")),
         ("Review flags", batch.get("reviews")),
     ]
+    if grain == "case" or batch.get("open_cases"):
+        metrics.insert(2, ("Open cases", batch.get("open_cases")))
     if "real_activity_records" in batch:
         metrics.insert(1, ("New real activity records", batch["real_activity_records"]))
     cards = "".join(f'<div><span>{_text(name)}</span><strong>{_count(value)}</strong></div>'
@@ -66,8 +67,11 @@ def _batch(batch: Mapping[str, Any], completed_label: str, index: int) -> str:
 
 def _bau(bau: Mapping[str, Any]) -> str:
     batches = bau.get("batches", [])
-    rendered = "".join(_batch(batch, str(bau.get("completed_label", "Completed cases")), index)
+    grain = str(bau.get("observation_grain", "case"))
+    rendered = "".join(_batch(batch, str(bau.get("completed_label", "Completed cases")), index, grain)
                        for index, batch in enumerate(batches, 1))
+    progress_note = ("New input records are counted per batch; completed and review counts accumulate."
+                     + (" Open cases show what remains unfinished." if grain == "case" else ""))
     if bau.get("batch_match") is True:
         match = "Streaming results matched the independent batch reference."
     elif bau.get("batch_match") is False:
@@ -83,7 +87,7 @@ def _bau(bau: Mapping[str, Any]) -> str:
         f'<p>{_text(bau.get("description"))}</p>'
         '<p><b>This is playback of a real recorded demo run, not a live service.</b> '
         'Advance the release batches to see the saved checkpoint and review queue change. '
-        'Incoming receipts are new per batch; completed and review counts accumulate, while open cases are the current unfinished cases.</p>'
+        f'{_text(progress_note)}</p>'
         '<div id="workflow-playback">'
         '<div class="workflow-control" hidden><button type="button" data-reset>Start over</button>'
         '<span data-progress aria-live="polite"></span><button type="button" data-next>Next batch →</button></div>'
@@ -108,10 +112,27 @@ reset.addEventListener("click",()=>{active=0;show();});show();
 })();</script>""")
 
 
+def _optional_evidence(data: Mapping[str, Any], title: str, identifier: str, rows_key: str) -> str:
+    """Display only explicitly recorded temporal or incident evidence."""
+    rows = "".join(f'<li><span>{_text(row["label"])}</span><strong>{_text(row["value"])}</strong></li>'
+                   for row in data.get(rows_key, []))
+    summary = f'<p>{_text(data["summary"])}</p>' if data.get("summary") else ""
+    limits = f'<p class="note">{_text(data["limitations"])}</p>' if data.get("limitations") else ""
+    return (f'<section class="workflow" id="{identifier}"><h2>{title}</h2>{summary}'
+            f'<ul class="workflow-facts">{rows}</ul>{limits}</section>')
+
+
+
 def render_workflow(report: Mapping[str, Any]) -> str:
     out = []
     if report.get("ontology"):
         out.append(_ontology(report["ontology"]))
+    if report.get("temporal_contract"):
+        out.append(_optional_evidence(report["temporal_contract"], "When was the information available?",
+                                      "temporal-contract", "fields"))
+    if report.get("incident_summary"):
+        out.append(_optional_evidence(report["incident_summary"], "From repeated flags to review workload",
+                                      "incident-summary", "metrics"))
     if report.get("bau"):
         out.append(_bau(report["bau"]))
     return "".join(out)
