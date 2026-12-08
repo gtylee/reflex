@@ -1,7 +1,6 @@
 """Market review example source mapping, causal features and real Reaction."""
 
 from datetime import timedelta
-import importlib.util
 from math import exp
 from pathlib import Path
 
@@ -17,9 +16,7 @@ def modules(monkeypatch):
     monkeypatch.syspath_prepend(str(example))
     import market_source as source
     import market_lens as lens
-    spec = importlib.util.spec_from_file_location("market_regime_build", example/"build.py")
-    build = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(build)
+    import market_regime_build as build
     return source, lens, build
 
 

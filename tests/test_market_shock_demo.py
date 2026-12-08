@@ -129,3 +129,23 @@ def test_final_report_temporal_scope_and_two_distinct_questions(modules):
     assert "0 additional flags" in section
     assert "untouched later period" in section
     assert "not a detector of sustained economic regimes" in section
+
+
+def test_market_helpers_coexist_with_a_preloaded_other_example():
+    """Import the real BPI builder first, then market modules in the same process."""
+    import os
+    import subprocess
+    import sys
+
+    root=Path(__file__).resolve().parents[1]
+    examples=root/"examples/reflex-builder"
+    env=dict(os.environ,PYTHONPATH=os.pathsep.join((str(root/"src"),str(examples/"bpi2017"))))
+    program=(
+        "import sys, build as bpi_build\n"
+        f"sys.path.insert(0, {str(examples/'market-regimes')!r})\n"
+        "import shock_demo, reframe_forecast, market_regime_build\n"
+        "assert sys.modules['build'] is bpi_build\n"
+        "assert shock_demo.save is market_regime_build.save\n"
+        "assert reframe_forecast.replay is market_regime_build.replay\n"
+    )
+    subprocess.run([sys.executable,"-c",program],cwd=root,env=env,check=True)
