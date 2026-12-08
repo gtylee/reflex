@@ -127,6 +127,55 @@ candidate code independently installable and makes the trust boundary explicit.
 frozen cutoff; an application can adapt those records to a Reaction or another
 host interface.
 
+## Handoff from an event stream to a completed-case Lens
+
+The [bounded case-intake adapter](case-intake.md) consumes normalized activity
+and explicit closure events from the local durable topic log. It emits a
+completed `NativeEvent` once per approved case identity, with event-time
+ordered activities, counts, elapsed seconds and immutable raw source evidence.
+Preclosure disorder is sorted, but postclosure arrivals are separate late
+review records; they do not revise a previously scored case. The configured
+capacity, byte and duration bounds pause before a violating input instead of
+inventing closure or silently dropping evidence. Closed buffers are
+discarded; the existing append-only evidence log remains required.
+
+The application maps each completed event to the fitted candidate's feature
+schema. For example, a single duration feature can take
+`completed.attributes["duration_seconds"]` and declare seconds and the
+first-activity-to-closure recipe in `feature_metadata`. The feature row's
+subject should include the stable completed event identity (or an equivalent
+intake-scoped case key), its supporting IDs should point to the completed
+event, and the original activity/closure evidence remains reachable from the
+completed record's parent IDs and digests. A new separately approved intake
+must not accidentally reuse an observation ID for a different case
+interpretation. Use the actual start/closure observation boundary where it
+has positive duration; a zero-elapsed case requires an explicit abstention or
+separately declared positive observation window, not a claimed positive
+elapsed time. Do not leak outcome activities used only by the evaluator into
+the fitted feature vector.
+
+Score the feature row with the saved fitted package, retain the typed
+`Observation` and its package digest, and use `Observation.as_event()` to
+emit it from an approved, review-only Reaction. The existing runtime binds
+executable artifacts, enforces declared read scopes and inherits the
+triggering event's scope when output does not declare one.
+`build_lens_review_report` and `VerdictLedger` use those typed, version-bound
+Observations; the arbitrary rule-only observation format is not a substitute
+for a fitted-package digest or a human verdict. A host that wants to review
+persisted runtime observations must preserve/reconstruct the typed scoring
+contract explicitly before writing verdicts.
+
+Run the local synthetic rule-based integration exercise:
+
+```sh
+python -m reflex listener case-demo --workspace /tmp/reflex-case-demo
+```
+
+It validates three completed cases and a separate late record against an
+independent batch reference, including restart, duplicate and preclosure
+out-of-order handling. It is a bounded synthetic case intake demonstration,
+not the trained BPI 2017 model or a human pilot.
+
 ## Worked examples
 
 - [NYC taxi demand](../examples/reflex-builder/taxi/README.md): low-demand
