@@ -153,7 +153,7 @@ def test_episode_chart_precedes_collapsed_methods_and_uses_domain_values(modules
             {"start":"2021-01-29T10:00:00+00:00","observed":297.835,"typical":124.35,"score":2.7,"flag":True}]}}
     context=demo._display(report)
     assert "1 sustained review episode; 2 flagged hours" in context.quick_summary.finding
-    assert "620.6 bp" in context.quick_summary.finding and "5.2×" in context.quick_summary.finding
+    assert "620.6 bp" in context.quick_summary.example and "5.2×" in context.quick_summary.example
     assert "2.8367" not in context.quick_summary.finding
     html=demo._extension(report)
     assert html.startswith('<section id="market-shock-chart">')

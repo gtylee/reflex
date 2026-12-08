@@ -110,9 +110,11 @@ def bau_display(replay: dict, observed: list[dict]) -> dict:
 
 
 def add_method_section(review_html: str, report: dict) -> str:
-    # Keep the shared review, ontology and playback components unchanged.
-    marker='<section><h2>Technical detail and evidence</h2>'
-    if review_html.count(marker)!=1 or review_html.count("</header>")!=1:
+    # The compact report exposes audit and method panels independently.
+    # Keep the optional time-series plan out of the first screen.
+    marker='<details class="section-disclosure" id="audit-panel">'
+    if review_html.count(marker)!=1:
         raise ValueError("shared review renderer section contract changed")
-    return review_html.replace(marker,method_html(report)+marker,1).replace(
-        "</header>",'<p class="method-link"><a href="#time-series-method">Why no more models yet? ↓</a></p></header>',1)
+    method=('<details class="section-disclosure"><summary>Why no more models yet?</summary>'
+            +method_html(report)+'</details>')
+    return review_html.replace(marker,method+marker,1)

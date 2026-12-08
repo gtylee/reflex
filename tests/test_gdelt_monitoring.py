@@ -72,7 +72,7 @@ def test_rule_majority_ties_low_support_and_actual_listener_replay(tmp_path):
     assert "not the probability of an economic event" in html
     # Same-release comparison must preserve the publishers and denominator,
     # not contradict the visible evidence with historical-peer language.
-    header = html.split("<header>",1)[1].split("</header>",1)[0]
+    header = html.split("<header",1)[1].split("</header>",1)[0]
     assert "Rule-based review" in header
     assert "business: 8/12" in header and "tie: 5/10" in header
     assert "Same capture" in header and "There is no historical baseline" in header

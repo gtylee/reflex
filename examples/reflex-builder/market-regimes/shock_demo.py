@@ -271,13 +271,12 @@ def _display(report):
     incident=(report.get("shock_chart") or {}).get("incident")
     sustained=primary["sustained_incidents"]
     findings=f'{sustained} sustained review episode{"s" if sustained!=1 else ""}; {primary["heldback_flags"]} flagged hours.'
-    if incident:
-        findings+=(f' {incident["series"]}: peak {incident["peak_rv_bps"]:.1f} bp '
-                   f'(up to {incident["peak_ratio"]:.1f}× its recent reference).')
+    example=(f'{incident["series"]}: peak {incident["peak_rv_bps"]:.1f} bp '
+             f'(up to {incident["peak_ratio"]:.1f}× its recent reference).') if incident else ""
     summary=ReviewSummary(
         purpose="Check completed BTC/USDT and EUR/USD hours for repeated unusually large price swings.",
         finding=findings,
-        normal="Compared with the previous 48 eligible completed hours.",
+        normal="Compared with the previous 48 eligible completed hours.", example=example,
         action="Check price path, minute-data coverage and relevant news.",
         limit="Historical review only: no prediction, trading or known regime labels.",
     )
@@ -286,7 +285,7 @@ def _display(report):
         item_plural="completed market hours",item_singular="market hour",
         review_intent="regime_review",reference_kind="historical",quick_summary=summary,
         group_labels={EUR:"EUR/USD (source clock)",BTC:"BTC/USDT (UTC)"},
-        material_finding=findings,
+        material_finding=findings+" "+example,
         normal_explanation="Reference: the previous 48 eligible completed hours.",
         reviewer_action="Check the price path, data coverage and relevant news.",
         caveat="Historical review only, not a forecast or trading signal. No known regime labels.",
