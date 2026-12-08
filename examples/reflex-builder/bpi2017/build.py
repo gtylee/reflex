@@ -16,6 +16,7 @@ from reflex.core.models.features import EventWindowFeatures
 from reflex.experiments.log_adapters import read_bpi2017
 from reflex.review import build_lens_review_report
 from reflex.review_html import render_lens_review_html
+from review_context import BPI_REVIEW_CONTEXT
 from lens import CANDIDATES, FEATURES, FEATURE_METADATA
 
 OUTCOME_ACTIVITIES = {"A_Cancelled", "A_Denied", "O_Accepted", "O_Cancelled", "O_Refused"}
@@ -127,7 +128,7 @@ def build(source: Path, out: Path):
     observations = package.score(test_rows)
     report = build_lens_review_report(package, observations)
     (out / "review-report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-    (out / "review-dashboard.html").write_text(render_lens_review_html(report), encoding="utf-8")
+    (out / "review-dashboard.html").write_text(render_lens_review_html(report, context=BPI_REVIEW_CONTEXT), encoding="utf-8")
     fields = ["case_id", "completion_time", "score", "threshold", "is_anomaly", "cluster",
               *FEATURES, *(f"contribution_{name}" for name in FEATURES),
               "supporting_event_count", "evidence_ids"]

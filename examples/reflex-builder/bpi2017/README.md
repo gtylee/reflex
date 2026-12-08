@@ -94,3 +94,15 @@ score-contribution data, without knowing the BPI schema.
 summaries, scores, cluster assignments, and source evidence IDs. Review the
 highest-scoring cases against their source process histories before assigning
 meaning to any flag.
+
+The HTML review dashboard is designed for a non-technical operations reviewer.
+It starts with the business purpose, review frequency, a concrete comparison,
+and the next review action. It shows duration in days and counts in plain
+units; exact raw measurements, fit statistics and evidence IDs remain behind
+audit details. Re-render the saved report without a new fit or replay:
+
+```sh
+uv run python examples/reflex-builder/bpi2017/render_review.py \
+  .reflex-bpi2017/builder-run/review-report.json \
+  .reflex-bpi2017/builder-run/review-dashboard.html
+```

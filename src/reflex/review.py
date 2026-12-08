@@ -104,6 +104,15 @@ def build_lens_review_report(package: FittedLensPackage,
         cohorts[group]["row_count"] += 1
         cohorts[group]["alert_count"] += int(is_flagged)
     breakdown, exemplars = _flag_drivers(package, flagged)
+    # Preserve a low-scoring, unflagged example from each group represented
+    # by a driver exemplar, rather than relying on the first few raw rows.
+    exemplar_groups = {item["group"] for item in exemplars}
+    comparable = {}
+    for item in unflagged:
+        group = item.quality.get("review_group", item.quality.get("cohort", "all"))
+        old = comparable.get(group)
+        if group in exemplar_groups and (old is None or item.value["score"] < old.value["score"]):
+            comparable[group] = item
     return {
         "report_format": "reflex.lens-review.v1",
         "lens": {"lens_id": package.lens_id, "lens_version": package.version,
@@ -138,6 +147,7 @@ def build_lens_review_report(package: FittedLensPackage,
         "flagged_examples_by_driver": exemplars,
         "flagged_examples": [_example(item) for item in flagged[:max_examples]],
         "unflagged_examples": [_example(item) for item in unflagged[:max_examples]],
+        "comparable_unflagged_examples": [_example(comparable[group]) for group in sorted(comparable)],
         "reviewer_verdicts": [verdict.model_dump(mode="json") for verdict in verdicts],
         "limitations": ["Replay is descriptive; it does not establish detection accuracy.",
                         "Score contributions are not causal explanations or probabilities."],

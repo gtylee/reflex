@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 import json
 import math
+from html.parser import HTMLParser
 
 import pytest
 
@@ -10,7 +11,7 @@ from reflex.builder_datasets import _load_example
 from reflex.core import build_lens_package, load_lens_package
 from reflex.core.models.features import EventWindowFeatures
 from reflex.review import build_lens_review_report
-from reflex.review_html import render_lens_review_html
+from reflex.review_html import FeaturePresentation, render_lens_review_html
 
 
 def _rows(module, start, count, *, unusual=False):
@@ -67,12 +68,29 @@ def test_actual_bpi_candidate_exact_contributions_group_diagnostics_and_dashboar
     assert sum(item["alert_count"] for item in report["replay"]["groups"]) == len(rows)
     assert len(report["flagged_examples_by_driver"]) == 2
     json.dumps(report)
-    html = render_lens_review_html(report)
-    assert "Flags by review group" in html
-    assert "What drove the flags" in html
-    assert "One example per principal driver" in html
-    assert "<details><summary>Reference details" in html
-    assert "<th>Assigned peer centre</th>" in html
+    context = _load_example("review_context", "bpi2017").BPI_REVIEW_CONTEXT
+    html = render_lens_review_html(report, context=context)
+    assert "Which loan applications need a closer look?" in html
+    assert "8 of 8" in html
+    assert "Why they were marked" in html
+    assert "Examples to investigate" in html
+    assert "What to check:" in html
+    assert "Typical reference" in html
+    assert "Case ID, exact values, technical score and source evidence" in html
+    assert "Assigned peer centre" in html  # supplied only in collapsed technical evidence
+    assert "days" in html
+
+    # Build the report from a mixed held-back slice; the comparable normal
+    # example comes from the same model-assigned group as a flagged exemplar.
+    mixed = observations + frozen.score(_rows(lens, 160, 8))
+    mixed_report = build_lens_review_report(frozen, mixed)
+    flagged_groups = {item["group"] for item in mixed_report["flagged_examples_by_driver"]}
+    assert mixed_report["comparable_unflagged_examples"]
+    assert all(item["group"] in flagged_groups
+               for item in mixed_report["comparable_unflagged_examples"])
+    mixed_html = render_lens_review_html(mixed_report, context=context)
+    assert "was compared with the same historical group" in mixed_html
+    assert "not proof that everything was fine" in mixed_html
 
 
 def test_non_additive_explanation_is_not_aggregated_into_flag_drivers(tmp_path):
@@ -94,3 +112,59 @@ def test_bpi_zero_spread_is_not_silently_replaced():
     lens = _load_example("lens", "bpi2017")
     with pytest.raises(ValueError, match="offer_count has zero robust spread"):
         lens.ProcessProfileCandidate(clusters=0).fit(_rows(lens, 0, 60))
+
+
+class _DefaultVisibleText(HTMLParser):
+    """Collect user-facing text without closed audit disclosures."""
+    def __init__(self):
+        super().__init__()
+        self.hidden = 0
+        self.parts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"details", "style", "head"}:
+            self.hidden += 1
+
+    def handle_endtag(self, tag):
+        if tag in {"details", "style", "head"}:
+            self.hidden -= 1
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+    @property
+    def text(self):
+        return " ".join(self.parts)
+
+
+def test_phone_default_view_answers_review_questions_without_exposing_audit_values():
+    lens = _load_example("lens", "bpi2017")
+    context = _load_example("review_context", "bpi2017").BPI_REVIEW_CONTEXT
+    candidate = lens.CANDIDATES[1]
+    package = build_lens_package(
+        fit_rows=_rows(lens, 0, 60), selection_rows=_rows(lens, 60, 20),
+        calibration_rows=_rows(lens, 80, 60), candidates=(candidate,),
+        goal="Review completed case process profiles", feature_metadata=lens.FEATURE_METADATA,
+        calibration_rate=.1)
+    observations = package.score(_rows(lens, 140, 4, unusual=True) + _rows(lens, 144, 4))
+    report = build_lens_review_report(package, observations)
+    rendered = render_lens_review_html(report, context=context)
+    parser = _DefaultVisibleText()
+    parser.feed(rendered)
+    visible = parser.text
+    assert "loan application" in visible
+    assert "4 of 8" in visible
+    assert "What to do:" in visible
+    assert "Typical values are comparisons, not limits" in visible
+    assert "Unusual processing time" in visible
+    assert "days" in visible
+    assert "review cutoff" in visible  # plain-language distinction for unflagged cases
+    assert "not a judgment" in visible
+    assert "package_sha256" not in visible
+    assert "reference_details" not in visible
+    assert "supporting_event_ids" not in visible
+    assert package.manifest["package_sha256"] in rendered
+    assert "source_recipe" in rendered
+    with pytest.raises(ValueError, match="positive and finite"):
+        FeaturePresentation("Invalid", "Check", units_per_display_unit=0)
