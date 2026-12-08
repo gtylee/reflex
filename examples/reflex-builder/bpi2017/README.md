@@ -106,3 +106,36 @@ uv run python examples/reflex-builder/bpi2017/render_review.py \
   .reflex-bpi2017/builder-run/review-report.json \
   .reflex-bpi2017/builder-run/review-dashboard.html
 ```
+
+### Actual ontology and recorded BAU replay
+
+After the full build above, run:
+
+```sh
+uv run python examples/reflex-builder/bpi2017/workflow_demo.py \
+  ".reflex-bpi2017/raw/BPI Challenge 2017.xes.gz" \
+  .reflex-bpi2017/builder-run/review-report.json \
+  .reflex-bpi2017/builder-run/lens.json \
+  .reflex-bpi2017/workflow-run
+```
+
+The source profile reads the original XES trace/event structure and records
+field counts/types, distinct IDs, activity counts and trace cardinality.
+The semantic mapping is the explicit domain-owned adapter interpretation,
+not an auto-ontology LLM result. The report distinguishes physical facts,
+case/event relationships, the demo closure assumption and derived features.
+
+The workflow demo selects two flagged held-back application traces and one
+unflagged trace from a matching comparison group. Only normalized activity
+records from these real archived cases are replayed, using the exact saved
+Lens package. Explicit end-of-trace closure receipts are demo-generated, as
+are the duplicate/reorder/late transport tests. Intake checkpoints and
+completed-case review decisions are captured after each of three release
+batches; an independent offline batch reference checks scores, feature
+values and original eligible evidence IDs. The local topic store is not a
+live or distributed production broker. Cases are intentionally selected for
+illustration; the resulting review proportion is not a prevalence estimate.
+The demo records its durable topic and Reaction state locally, and writes
+`workflow-review-report.json` plus a phone-friendly, advance-batch dashboard
+showing actual receipts. It also checks zero runtime LLM calls and no external
+actions. No historical origin is claimed for the synthetic closure or faults.
