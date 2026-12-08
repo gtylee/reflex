@@ -1,21 +1,23 @@
 """Business wording for the BPI completed-application review example."""
 
+from dataclasses import replace
+
 from reflex.review_html import FeaturePresentation, ReviewDisplayContext
 from reflex.review_technical import TechnicalReviewContext
 
 BPI_REVIEW_CONTEXT = ReviewDisplayContext(
     title="Which loan applications need a closer look?",
-    purpose="Find unusual processing patterns in completed loan applications for manual review.",
+    purpose="Review completed loan applications for unusual timing, offers or repeated work.",
     item_singular="application",
     item_plural="applications",
-    normal_explanation=("REFLEX compares each case with earlier applications with similar processing patterns. "
+    normal_explanation=("Compare each application with earlier ones that took similar amounts of work. "
                         "Typical values are comparisons, not limits."),
-    reviewer_action="Check the process history and record whether the unusual pattern has a valid explanation.",
+    reviewer_action="Open the case history, check the unusual steps or waiting time and record whether follow-up is needed.",
     caveat="A flag is not a judgment about the customer, an error, fraud, or a loan decision.",
     group_explanation=("Applications are compared with earlier cases grouped by similarities in process counts "
                        "and timing. These are statistical comparison groups, not customer types or risk ratings."),
-    group_investigation=("Inspect the flagged histories in this group first. Check whether legitimately "
-                         "complex applications account for the concentration before changing the review rule."),
+    group_investigation=("Start with the flagged cases in this group. Find out whether their extra work was necessary. "
+                         "Do not change the review rule just to make every group's rate the same."),
     technical=TechnicalReviewContext(
         source_explanation=("The BPI Challenge 2017 source is a loan application event log. Group the timestamped event records "
                             "by application ID and construct one six-feature row after the case is complete. Exclude the "
@@ -93,3 +95,19 @@ BPI_REVIEW_CONTEXT = ReviewDisplayContext(
             display_unit="repeats", decimals=1),
     },
 )
+
+
+def context_for_report(report):
+    """Use recorded group receipts for the headline; never hard-code a case count."""
+    warning_groups = {row["group"] for row in report.get("calibration", {}).get("groups", [])
+                      if row.get("warning")}
+    replay = report.get("replay", {})
+    groups = [row for row in replay.get("groups", [])
+              if row["group"] in warning_groups and row.get("alert_count", 0) > 0]
+    material_finding = None
+    if groups and replay.get("alert_count") and replay.get("observation_count"):
+        group = max(groups, key=lambda row: row["alert_count"])
+        material_finding = (f"One comparison group produced {group['alert_count']:,} of the "
+                            f"{replay['alert_count']:,} reviews, from only {group['row_count']:,} of "
+                            f"{replay['observation_count']:,} applications.")
+    return replace(BPI_REVIEW_CONTEXT, material_finding=material_finding)

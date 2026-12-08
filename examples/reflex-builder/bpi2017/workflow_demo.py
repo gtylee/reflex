@@ -11,7 +11,7 @@ from bau import run
 from bau_source import read_selected, select_cases
 from ontology import ontology_report, profile_xes
 from reflex.review_html import render_lens_review_html
-from review_context import BPI_REVIEW_CONTEXT
+from review_context import context_for_report
 
 
 def build_workflow(source: Path, historical_report: Path, package: Path, output: Path):
@@ -38,7 +38,7 @@ def save_workflow(report, ontology, bau, output: Path):
     combined = {**report, "ontology": ontology, "bau": bau}
     (output / "workflow-review-report.json").write_text(json.dumps(combined, indent=2) + "\n")
     (output / "review-dashboard.html").write_text(
-        render_lens_review_html(combined, context=BPI_REVIEW_CONTEXT), encoding="utf-8")
+        render_lens_review_html(combined, context=context_for_report(combined)), encoding="utf-8")
     return combined
 
 

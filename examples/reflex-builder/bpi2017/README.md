@@ -139,3 +139,65 @@ The demo records its durable topic and Reaction state locally, and writes
 `workflow-review-report.json` plus a phone-friendly, advance-batch dashboard
 showing actual receipts. It also checks zero runtime LLM calls and no external
 actions. No historical origin is claimed for the synthetic closure or faults.
+
+### Compare alternatives without changing the demonstration
+
+Once the package, held-back scores and workflow report above are available,
+run a separate diagnostic. It reads those artifacts, verifies their source
+and package identities, re-collects the **same** completion-time blocks, and
+requires the exact 165 approved flag IDs and all 6,018 held-back case IDs to
+reconcile. It creates a new report rather than replacing the package, replay,
+ontology or recorded three-case BAU receipts.
+
+```sh
+uv run python examples/reflex-builder/bpi2017/compare_candidates.py \
+  ".reflex-bpi2017/raw/BPI Challenge 2017.xes.gz" \
+  .reflex-bpi2017/builder-run/lens.json \
+  .reflex-bpi2017/workflow-run/workflow-review-report.json \
+  .reflex-bpi2017/builder-run/case-scores.csv \
+  .reflex-bpi2017/staged-candidate-comparison
+```
+
+The 8 December 2026 replay on the complete archive gave:
+
+| Approach | Median normalized reference distance (selection) | Calibration reviews / 7,720 | Held-back reviews / 6,018 | Also marked by serving K-means |
+|---|---:|---:|---:|---:|
+| One pooled reference | 0.6871 | 154 | 182 | 81 |
+| K-means peers (serving) | 0.3857 | 154 | 165 | 165 |
+| Gaussian mixture peers | 0.3618 | 154 | 163 | 103 |
+| Isolation Forest | Not comparable | 154 | 174 | 97 |
+
+All methods use the identical six features, fit/selection/calibration/holdback
+blocks and strict upper-quantile review-budget rule. The Gaussian mixture
+uses up to four components with diagonal covariance and a positive variance
+floor (the event, distinct activity and repeat counts are linearly related).
+It assigns a case to the highest-posterior component and measures the **same**
+absolute normalized distance to that component's mean. We do not compare its
+likelihood with the reference-distance loss. Isolation Forest uses 128 trees
+with at most 256 observations per tree; its isolation score has no comparable
+reference-distance interpretation. Each candidate is refitted only on the
+combined earlier training block before calibration. None is fitted using the
+held-back cases or evaluator outcomes.
+
+Gaussian mixture improves the comparison proxy by 6.2% relative to K-means,
+but adds 60 different reviews and omits 62 previously marked applications.
+162 of its 163 reviews are in one component. Isolation Forest adds 77 and
+omits 68; its most extreme missed case took about 286 days and remains a clear
+K-means review lead. These disagreements are **not detection accuracy**. There
+are no independent anomaly labels. Two prescribed refit seeds produced the
+same held-back review sets for pooled, K-means and GMM; Isolation Forest's
+Jaccard overlap across seeds was about 80%. Numeric-only single-case median
+scoring on that run was about 0.01 ms for pooled/K-means, 0.05 ms for GMM and
+3.0 ms for Isolation Forest. Times are illustrative, excluding data intake,
+feature extraction, explanations and audit output. The report records more
+precise scores, per-group counts, actual disagreeing case examples, parameter
+state bounds and measured batch/single-row scoring costs.
+
+K-means remains the inexpensive, explainable serving comparison. Review the
+GMM disagreements and concentration with an operations colleague before
+proposing a replacement; do not automatically switch to a more complex
+method simply because its ordinary-case reconstruction distance fell.
+The staged diagnostic becomes a separate section of `review-dashboard.html`;
+`candidate-diagnostics.json` preserves the evidence. A real layperson usability
+review is still required; rendering at mobile width and content tests are not
+human acceptance.
