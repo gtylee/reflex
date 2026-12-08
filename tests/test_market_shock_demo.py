@@ -155,11 +155,12 @@ def test_episode_chart_precedes_collapsed_methods_and_uses_domain_values(modules
     assert "1 sustained review episode; 2 flagged hours" in context.quick_summary.finding
     assert "620.6 bp" in context.quick_summary.example and "5.2×" in context.quick_summary.example
     assert "2.8367" not in context.quick_summary.finding
-    html=demo._extension(report)
-    assert html.startswith('<section id="market-shock-chart">')
+    chart_html=context.charts[0].render()
+    html=chart_html+demo._extension(report)
     assert html.index("<svg")<html.index("Compare the three monitoring methods")
-    assert "to 13:00" in html and "two assessed hours without flags" in html
-    assert '<details><summary>Exact chart values' in html
+    assert "Two assessed hours without flags" in html and "UTC" in html
+    assert "620.565" in html and "120.01" in html
+    assert '<details><summary>Exact plotted values' in html
     assert '<details><summary>Compare the three monitoring methods</summary>' in html
 
 

@@ -8,6 +8,7 @@ from .review_workflow import WORKFLOW_CSS, render_workflow
 from .review_technical import render_technical_walkthrough, render_candidate_diagnostics
 from .review_cards import _bar_rows, _audit, _exemplar, _alternate_cards, _normal_example, disclose
 from .review_summary import compact_header
+from .review_visuals import CHART_CSS
 from .review_presentation import (
     FeaturePresentation, ReviewDisplayContext, ReviewSummary,
     _text, _count, _pct, _label, _display, _group_name, _comparison_feature,
@@ -115,6 +116,10 @@ def render_lens_review_html(report: Mapping[str, Any], *, context: ReviewDisplay
                                                      heading="What if we remove overlapping measurements?"))
     method_link = '<p class="method-link"><a href="#method">Read how the lens works ↓</a></p>' if context.technical else ""
     compact = context.quick_summary is not None
+    chart_html = [chart.render() for chart in context.charts]
+    chart_html = [chart for chart in chart_html if chart]
+    lead_chart = chart_html[0] if chart_html and compact else ""
+    remaining_charts = "".join(chart_html[1:] if lead_chart else chart_html)
     workflow_html = render_workflow(report, compact=compact)
     if compact:
         technical_html = disclose(technical_html, "How it works and how we tested it", "method-panel")
@@ -124,7 +129,7 @@ def render_lens_review_html(report: Mapping[str, Any], *, context: ReviewDisplay
     if workflow_links:
         method_link += f'<p class="method-link">{workflow_links}</p>'
     if compact:
-        header_html = compact_header(report, context, review_caption, method_link, top_comparison)
+        header_html = compact_header(report, context, review_caption, method_link, top_comparison, lead_chart)
         context_details = disclose(
             f'<section><h2>Full business context</h2><p>{_text(context.purpose)}</p>{material_finding}'
             f'<p>{_text(context.normal_explanation)} {why}</p>'
@@ -147,13 +152,18 @@ def render_lens_review_html(report: Mapping[str, Any], *, context: ReviewDisplay
                      "flag_drivers", "limitations", "reviewer_verdicts", "ontology", "bau",
                      "candidate_diagnostics", "feature_ablation", "temporal_contract", "incident_summary",
                      "same_capture_comparison", "workload_summary", "source_mapping_receipt",
-                     "candidate_audit", "stream_replay")}
+                     "candidate_audit", "stream_replay", "shock_chart", "shock_comparison")}
     audit_html = (f'<section><h2>Technical detail and evidence</h2>'
                   f'<p class="note">The raw values, scoring method, fitted references and source evidence have not changed.</p>'
                   + _audit(audit_report, fixed_label="Open exact package, feature definitions, calibration and audit details")
                   + "</section>")
     if compact:
         audit_html = _audit(audit_report, fixed_label="Exact evidence and audit record", section_id="audit-panel")
+    secondary = (f'<section><h2>Why they were marked</h2>{driver_chart}<p class="note">{breakdown_note} A score contribution is not a causal explanation.</p></section>'
+                 f'<h2>Examples to investigate</h2><div class="case-grid">{case_cards or "<p>No feature-level examples are available.</p>"}</div>'
+                 f'<section><h2>{_text(normal_title)}</h2>{normal}</section>{group_section}')
+    if chart_html:
+        secondary = disclose(secondary, "Review examples, score drivers and group checks", "examples-panel")
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{_text(context.title)} · REFLEX</title><style>
@@ -201,11 +211,10 @@ footer{{color:#445e72;font-size:.9rem;padding:6px 4px}}
 section,article,header,details,li{{min-width:0}} .bar-label span,.observed-values strong{{overflow-wrap:anywhere;max-width:58%}}
 @media(max-width:360px){{.bar-label{{flex-wrap:wrap}} header,section,article{{padding:12px}} .quick-review .hero-label{{font-size:1rem}} .workflow-control{{flex-wrap:wrap}}}}
 {WORKFLOW_CSS}
+{CHART_CSS}
 </style></head><body><main>{header_html}
-<section><h2>Why they were marked</h2>{driver_chart}<p class="note">{breakdown_note} A score contribution is not a causal explanation.</p></section>
-<h2>Examples to investigate</h2><div class="case-grid">{case_cards or '<p>No feature-level examples are available.</p>'}</div>
-<section><h2>{_text(normal_title)}</h2>{normal}</section>
-{group_section}
+{remaining_charts}
+{secondary}
 {context_details}
 {workflow_html}
 {technical_html}

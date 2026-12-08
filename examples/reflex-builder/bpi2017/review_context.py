@@ -1,9 +1,11 @@
 """Business wording for the BPI completed-application review example."""
 
 from dataclasses import replace
+from math import ceil
 
 from reflex.review_html import FeaturePresentation, ReviewDisplayContext
 from reflex.review_technical import TechnicalReviewContext
+from reflex.review_visuals import BarChart, BarRow
 
 BPI_REVIEW_CONTEXT = ReviewDisplayContext(
     title="Which loan applications need a closer look?",
@@ -132,4 +134,25 @@ def context_for_report(report):
         limit="Flags are not proof of error; no independent anomaly labels.",
         example=example,
     )
-    return replace(BPI_REVIEW_CONTEXT, material_finding=material_finding, quick_summary=summary)
+    charts = []
+    group_rows = replay.get("groups", [])
+    if group_rows:
+        charts.append(BarChart("Which group is most often marked?", tuple(
+            BarRow(f"Group {i}", 100 * row["alert_count"] / row["row_count"],
+                   f'{row["alert_count"]:,} of {row["row_count"]:,} applications')
+            for i, row in enumerate(group_rows, 1) if row["row_count"]), "%",
+            "Share of later applications marked, not proven errors or a customer risk rating.",
+            maximum=max(5,ceil(max(row["observed_alert_rate"]*100 for row in group_rows)/5)*5), lollipop=True))
+    drivers = report.get("flag_drivers", {}).get("features", [])
+    if any(row["principal_flag_count"] for row in drivers):
+        charts.append(BarChart("What drove the reviews?", tuple(
+            BarRow(BPI_REVIEW_CONTEXT.features[row["feature"]].label, row["principal_flag_count"])
+            for row in drivers if row["principal_flag_count"]), "reviews",
+            "Each marked application counted once, under its largest score contributor; not its cause."))
+    if exemplar and isinstance(actual, (int,float)) and isinstance(reference,(int,float)):
+        charts.append(BarChart("How long did one marked application take?", (
+            BarRow("Recorded application", actual/24, exemplar["subject"]),
+            BarRow("Assigned historical profile", reference/24)), "days",
+            "The assigned profile is a statistical comparison, not a promised completion time."))
+    return replace(BPI_REVIEW_CONTEXT, material_finding=material_finding, quick_summary=summary,
+                   charts=tuple(charts))

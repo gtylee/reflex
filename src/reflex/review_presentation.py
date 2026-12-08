@@ -8,6 +8,7 @@ import math
 from typing import Any, Mapping
 
 from .review_technical import TechnicalReviewContext
+from .review_visuals import BarChart, DotComparison, FlowChart, PartitionChart, TimeChart
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ class ReviewDisplayContext:
     material_finding: str = ""
     group_labels: Mapping[str, str] = field(default_factory=dict)
     quick_summary: ReviewSummary | None = None
+    charts: tuple[BarChart | DotComparison | FlowChart | PartitionChart | TimeChart, ...] = ()
 
     def __post_init__(self):
         if self.review_intent not in {"anomaly_review", "forecast_error_review", "regime_review", "rule_review"}:

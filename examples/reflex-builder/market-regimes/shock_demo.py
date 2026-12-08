@@ -22,6 +22,7 @@ from reflex.review import build_lens_review_report
 from reflex.review_html import FeaturePresentation, ReviewDisplayContext, render_lens_review_html
 from reflex.review_technical import TechnicalReviewContext
 from reflex.review_presentation import ReviewSummary
+from reflex.review_visuals import TimeChart, TimePoint
 
 from market_regime_build import save, ontology_result
 from market_source import EUR,BTC,START,END,TEST,HOUR,read_bars,block
@@ -211,9 +212,8 @@ def _extension(report):
           +table+"<p class='note'>Measured fitted package scoring, on this machine; excludes source extraction and durable writes. "
           "An incident starts on a flagged hour, is called sustained after its second flag, and recovers only after two consecutive assessed nonflags. "
           "Missing hours censor recovery, not quiet returns. Counts are workload, not accuracy.</p>")
-    html=""
     if chart:
-        pts=chart["points"];episode=chart["incident"]
+        episode=chart["incident"]
         # Onset comparison is derived from actual independent candidate episodes.
         instant=next(c for c in comparison if c["candidate"]=="rolling-mad-v1")
         matched=next((e for e in instant["episodes"] if e["series"]==episode["series"]
@@ -225,45 +225,7 @@ def _extension(report):
                 f"and the EWMA at <b>{esc(episode['onset'])}</b> (hour-start labels, decisions available at the hour end). "
                 f"EWMA minus MAD onset difference: {delay:+.0f} hours. This is an observed timing trade-off, not evidence "
                 "that one detects the truth better. Retain instantaneous MAD as the cheap immediate-review baseline; stage smoothed persistence separately for human review.</p>")
-        first=datetime.fromisoformat(pts[0]["start"]);last=datetime.fromisoformat(pts[-1]["start"])
-        width,height=350,220; span=max(1.,(last-first).total_seconds())
-        ymax=max(p[key] for p in pts for key in ("observed","typical"))*1.08
-        xpos=lambda point:36+(width-45)*(datetime.fromisoformat(point["start"])-first).total_seconds()/span
-        ypos=lambda value:height-32-(height-48)*value/ymax
-        def lines(key,color):
-            # Segment at time gaps rather than falsely join missing data.
-            chunks=[];chunk=[]
-            for p in pts:
-                if chunk and datetime.fromisoformat(p["start"])-datetime.fromisoformat(chunk[-1]["start"])!=HOUR:
-                    chunks.append(chunk);chunk=[]
-                chunk.append(p)
-            if chunk:chunks.append(chunk)
-            return "".join(f'<polyline fill="none" stroke="{color}" stroke-width="2" points="'+
-                           " ".join(f"{xpos(p):.2f},{ypos(p[key]):.2f}" for p in chunk)+'"/>' for chunk in chunks)
-        dots="".join(f'<circle cx="{xpos(p):.2f}" cy="{ypos(p["observed"]):.2f}" r="3.5" fill="#a8422b"/>' for p in pts if p["flag"])
-        rows="".join(f"<tr><td>{esc(p['start'][5:16].replace('T',' '))}</td><td>{p['observed']:.1f}</td><td>{p['typical']:.1f}</td><td>{p['score']:.2f}</td><td>{'Yes' if p['flag'] else 'No'}</td></tr>" for p in pts)
-        onset=datetime.fromisoformat(episode["onset"])
-        close=datetime.fromisoformat(episode["end"])+HOUR
-        outcome=("two assessed hours without flags closed the review" if episode["end_reason"]=="two consecutive assessed nonflags"
-                 else "recovery not observed")
-        html+=('<section id="market-shock-chart"><h2>What happened in the recorded episode?</h2>'
-            f"<p><b>{esc(episode['series'])} · {esc(onset.strftime('%d %b %Y, %H:%M'))} to "
-            f"{esc(close.strftime('%H:%M') if close.date()==onset.date() else close.strftime('%d %b, %H:%M'))}</b></p>"
-            '<p class="note"><span style="color:#167d83">● Observed variability</span> &nbsp; <span style="color:#536577">● Prior rolling reference</span> &nbsp; <span style="color:#a8422b">● Review flag</span></p>'
-            f'<svg role="img" aria-label="Actual BTC hourly variability and past rolling reference across the recorded incident, with flagged dots" viewBox="0 0 {width} {height}" style="width:100%;background:#f5f8fa;border-radius:8px">'
-            f'<path d="M36 16V{height-32}H{width-9}" fill="none" stroke="#a7b6be"/>'
-            f'<text x="5" y="17" font-size="10">{ymax:.0f}</text><text x="5" y="{height-31}" font-size="10">0</text><text x="5" y="36" font-size="10">bp</text>'
-            +lines("observed","#167d83")+lines("typical","#536577")+dots
-            +f'<text x="36" y="{height-12}" font-size="9">{esc(pts[0]["start"][5:16].replace("T"," "))}</text>'
-            +f'<text text-anchor="end" x="{width-9}" y="{height-12}" font-size="9">{esc(pts[-1]["start"][5:16].replace("T"," "))} UTC</text></svg>'
-            f"<p>{episode['flags']} flagged hours; {esc(outcome)}. "
-            "Each decision was available only after its hour completed (hour-start to last observed hour-end shown above).</p>"
-            f"<p>Peak hour variability <b>{episode['peak_rv_bps']:.1f} bp</b> "
-            f"(up to {episode['peak_ratio']:.1f}× its recent reference). "
-            "100 bp = 1 percentage point of variability, not a change in the closing price.</p>"
-            '<details><summary>Exact chart values (hour start UTC)</summary><div style="overflow:auto"><table style="font-size:.85rem"><thead><tr><th>Hour</th><th>Observed bp</th><th>Typical bp</th><th>Score</th><th>Flag</th></tr></thead><tbody>'
-            +rows+'</tbody></table></div></details></section>')
-    return html+methods+"</details></section>"
+    return methods+"</details></section>"
 
 
 def _display(report):
@@ -280,9 +242,23 @@ def _display(report):
         action="Check prices, data coverage and news.",
         limit="Historical review only: no prediction, trading or known regime labels.",
     )
+    chart = report.get("shock_chart")
+    charts = ()
+    if chart:
+        episode = chart["incident"]
+        points = tuple(TimePoint(p["start"],p["observed"],p["typical"],p["flag"]) for p in chart["points"])
+        outcome = ("Two assessed hours without flags closed the review." if episode["end_reason"] == "two consecutive assessed nonflags"
+                   else "Recovery was not observed.")
+        charts = (TimeChart("BTC/USDT: what happened in the recorded episode?", points, "bp",
+                  "Observed hourly variability", "Prior 48 eligible hours: reference",
+                  f'Peak {episode["peak_rv_bps"]:.1f} bp, up to {episode["peak_ratio"]:.1f}× recent reference. '
+                  f'{episode["flags"]} flagged hours. {outcome} Decisions come at hour end. '
+                  'BTC uses UTC; the EUR source clock is unresolved and is not plotted here. '
+                  '100 bp = 1 percentage point of realized variability, not closing-price movement.',
+                  interval_seconds=3600,clock_label="UTC"),)
     return ReviewDisplayContext(title="When did unusually large price swings persist?",
         purpose="Review completed BTC/USDT and EUR/USD hours for swings that stayed above their own recent level.",
-        item_plural="completed market hours",item_singular="market hour",
+        item_plural="completed market hours",item_singular="market hour",charts=charts,
         review_intent="regime_review",reference_kind="historical",quick_summary=summary,
         group_labels={EUR:"EUR/USD (source clock)",BTC:"BTC/USDT (UTC)"},
         material_finding=findings+" "+example,

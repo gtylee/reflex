@@ -1,6 +1,7 @@
 """Human-first Northwind wording for the shared review renderer."""
 from reflex.review_html import FeaturePresentation, ReviewDisplayContext, ReviewSummary
 from reflex.review_technical import TechnicalReviewContext
+from reflex.review_visuals import BarChart, BarRow, FlowChart, FlowStage
 
 
 def workload_summary(report):
@@ -48,10 +49,25 @@ def review_context(package, report):
     finding_text = (f"All {len(losses)} comparisons had a typical estimation error of {losses[0]:g} days; retain the simpler one."
                     if len(losses) >= 2 and len(set(losses)) == 1 and not peer_selected else
                     "Earlier completed orders provide the selected review reference.")
+    charts = []
+    if flagged:
+        charts.append(BarChart("How long did the marked orders take?",tuple(
+            BarRow(row["subject"],row["feature_values"]["days_to_ship"],
+                   reference=row["reference_values"]["days_to_ship"] if peer_selected else None)
+            for row in flagged[:3]),"days",
+            "The typical shipping time is a historical comparison, not a delivery promise.",
+            reference=None if peer_selected else usual, reference_label="Usual shipping time",
+            cutoff=None if peer_selected else usual+package.threshold, cutoff_label="Review only above"))
+    charts.append(FlowChart("From source orders to later review workload", (
+        FlowStage("Order headers",source["orders"],f'{source["unavailable_shipment_date_count"]} missing shipment dates; not assessed'),
+        FlowStage("Completed orders",source["completed_orders"],"Across the source history"),
+        FlowStage("Later completed orders",report["replay"]["observation_count"],"Held back from learning"),
+        FlowStage("Orders marked",report["replay"]["alert_count"],"Worth investigating")),
+        "Each order is counted once; missing shipment dates are not treated as late."))
     return ReviewDisplayContext(
         title="Which completed orders took unusually long to ship?",
         purpose="Once a shipment is recorded, identify orders worth investigating because they took unusually long to ship. This does not predict when an open order will ship.",
-        item_singular="order", item_plural="orders",
+        item_singular="order", item_plural="orders", charts=tuple(charts),
         quick_summary=ReviewSummary(
             purpose="Find completed orders that took unusually long to ship.",
             finding=finding_text,

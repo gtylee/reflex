@@ -18,6 +18,13 @@ def _count(value: Any) -> str:
 def _ontology(ontology: Mapping[str, Any]) -> str:
     facts = "".join(f'<li><span>{_text(item["label"])}</span><strong>{_text(item["value"])}</strong></li>'
                     for item in ontology.get("facts", []))
+    # The diagram uses the explicit saved mapping receipts as its edges. No
+    # inferred join or business category is introduced by the renderer.
+    diagram = "".join(
+        f'<li class="semantic-edge"><div><small>Source field</small><b>{_text(item["source"])}</b></div>'
+        f'<span class="semantic-arrow" aria-hidden="true">↓</span>'
+        f'<div><small>Recorded meaning</small>{_text(item["meaning"])}<small>{_text(item["status"])}</small></div></li>'
+        for item in ontology.get("mappings", []))
     mappings = "".join(
         f'<div class="workflow-mapping"><h4>{_text(item["source"])}</h4>'
         f'<p>{_text(item["meaning"])}</p><p class="note">{_text(item["relationship"])}</p>'
@@ -34,9 +41,10 @@ def _ontology(ontology: Mapping[str, Any]) -> str:
         '<h3>Measured source facts</h3>'
         f'<ul class="workflow-facts">{facts or "<li>No measured facts recorded.</li>"}</ul>'
         '<h3>How the source fields are interpreted</h3>'
+        f'<ul class="semantic-map">{diagram}</ul>'
         '<p class="note">These mappings are the recorded interpretation used by the lens. '
         'Source facts and inferred or approved meanings are not the same thing.</p>'
-        f'{mappings or "<p>No semantic mappings recorded.</p>"}'
+        f'<details><summary>Read mapping relationships and evidence</summary>{mappings or "<p>No semantic mappings recorded.</p>"}</details>'
         '<h3>How the source becomes lens features</h3>'
         f'<ul class="workflow-derived">{derived or "<li>No feature lineage recorded.</li>"}</ul>'
         f'<p class="note">{_text(ontology.get("limitations"))}</p></section>')
@@ -80,6 +88,9 @@ def _bau(bau: Mapping[str, Any]) -> str:
     else:
         match = "No independent batch comparison recorded."
     cursor_note = (f'<p class="note">{_text(bau["cursor_note"])}</p>' if bau.get("cursor_note") else "")
+    steps = "".join(f'<li><button type="button" data-step="{index-1}" aria-label="Show {_text(batch["label"])}">'
+                    f'<b>{index}</b><span>{_text(batch["label"])}</span></button></li>'
+                    for index,batch in enumerate(batches,1))
     # The buttons reveal actual stored receipt snapshots. Without JavaScript all
     # receipt cards remain visible in arrival order; no event is simulated here.
     return (
@@ -90,6 +101,7 @@ def _bau(bau: Mapping[str, Any]) -> str:
         'Advance the release batches to see the saved checkpoint and review queue change. '
         f'{_text(progress_note)}</p>'
         '<div id="workflow-playback">'
+        f'<ol class="workflow-steps" hidden>{steps}</ol>'
         '<div class="workflow-control" hidden><button type="button" data-reset>Start over</button>'
         '<span data-progress aria-live="polite"></span><button type="button" data-next>Next batch →</button></div>'
         f'{rendered or "<p>No recorded batches available.</p>"}</div>'
@@ -105,8 +117,13 @@ if(!rows.length)return;
 const controls=root.querySelector(".workflow-control");
 const next=controls.querySelector("[data-next]"),reset=controls.querySelector("[data-reset]");
 const progress=controls.querySelector("[data-progress]");
+const steps=root.querySelector(".workflow-steps");
+const stepButtons=Array.from(steps.querySelectorAll("button"));
+steps.hidden=false;
+stepButtons.forEach((b,i)=>b.addEventListener("click",()=>{active=i;show();}));
 let active=0;
 function show(){rows.forEach((r,i)=>r.hidden=i!==active);
+stepButtons.forEach((b,i)=>{if(i===active)b.setAttribute("aria-current","step");else b.removeAttribute("aria-current");});
 progress.textContent=(active+1)+" / "+rows.length;next.disabled=active>=rows.length-1;}
 controls.hidden=false;next.addEventListener("click",()=>{if(active<rows.length-1){active++;show();}});
 reset.addEventListener("click",()=>{active=0;show();});show();
@@ -143,6 +160,8 @@ def render_workflow(report: Mapping[str, Any], *, compact: bool = False) -> str:
 
 
 WORKFLOW_CSS = """
+.semantic-map{padding:0;list-style:none;display:grid;gap:10px}.semantic-edge{display:grid;grid-template-columns:minmax(0,1fr) 16px minmax(0,1.2fr);gap:6px;align-items:center}.semantic-edge div{background:#edf5f6;border-radius:8px;padding:8px;font-size:.82rem;overflow-wrap:anywhere}.semantic-edge small{display:block;font-size:.69rem;color:#4a6175}.semantic-arrow{color:#116b65;font-weight:800;transform:rotate(-90deg);text-align:center}
+.workflow-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(48px,1fr));padding:0;list-style:none;gap:5px}.workflow-steps[hidden]{display:none}.workflow-steps button{width:100%;height:100%;min-height:56px;background:#f2f6f8;border:1px solid #dce6eb;border-radius:8px;color:#405d72;padding:6px 3px;font:inherit;cursor:pointer;overflow-wrap:anywhere}.workflow-steps button b{display:block;color:#116b65}.workflow-steps button span{display:block;font-size:.67rem;line-height:1.2}.workflow-steps button[aria-current=step]{background:#daf0ec;border:2px solid #167d83;color:#193047}
 .workflow h3{font-size:1.12rem;margin:18px 0 8px}.workflow h4{font-size:1rem;margin:10px 0 6px}
 .workflow-facts,.workflow-derived{list-style:none;padding:0;margin:10px 0}
 .workflow-facts li{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #dbe5ea}

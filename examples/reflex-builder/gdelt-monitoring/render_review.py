@@ -8,7 +8,7 @@ from pathlib import Path
 
 from reflex.core.models.events import NativeEvent
 from lens import observation_id, policy_digest, score_payload, version
-from report import make_report
+from report import make_report, render_saved_report
 
 
 def render(receipt: Path, out: Path) -> dict:
@@ -56,9 +56,16 @@ def render(receipt: Path, out: Path) -> dict:
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--receipt",type=Path,required=True)
+    source=parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--receipt",type=Path)
+    source.add_argument("--saved-report",type=Path,help="Rerender already verified report, without accessing raw receipts.")
     parser.add_argument("--output",type=Path,required=True)
     args=parser.parse_args()
-    report=render(args.receipt,args.output)
+    if args.saved_report:
+        report=json.loads(args.saved_report.read_text())
+        args.output.mkdir(parents=True,exist_ok=True)
+        (args.output/"review.html").write_text(render_saved_report(report),encoding="utf-8")
+    else:
+        report=render(args.receipt,args.output)
     print(json.dumps({"review":str(args.output/"review.html"),"replay":report["replay"]["observation_count"],
-        "mode":report["presentation_receipt"]["mode"]},indent=2))
+        "mode":"saved display evidence only" if args.saved_report else report["presentation_receipt"]["mode"]},indent=2))

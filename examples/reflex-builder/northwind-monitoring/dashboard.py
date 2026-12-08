@@ -5,6 +5,7 @@ only existing source facts and runtime receipts without rerunning the lens.
 """
 from html import escape
 from reflex.review_cards import disclose
+from reflex.review_workflow import _bau
 
 
 def text(value):
@@ -105,8 +106,9 @@ def _candidate_choices(audit):
 
 def _mapping(receipt, held, observations):
     relationships = "".join(
-        f'<li class="nw-card"><b>{text(row["source"])}</b><span class="nw-edge">many → one</span>'
-        f'<b>{text(row["target"])}</b><p>{count(row["matched_rows"])} / {count(row["source_rows"])} '
+        f'<li class="nw-card"><div class="semantic-edge"><div><small>Many records</small><b>{text(row["source"])}</b></div>'
+        f'<span class="semantic-arrow" aria-hidden="true">↓</span>'
+        f'<div><small>One referenced record</small><b>{text(row["target"])}</b></div></div><p>{count(row["matched_rows"])} / {count(row["source_rows"])} '
         f'matched references · {count(row["unique_target_keys"])} distinct target keys</p>'
         f'<details><summary>Declared SQL relationship</summary><code>{text(row["evidence"])}</code>'
         f'<p>{count(row["distinct_source_keys"])} distinct referenced keys.</p></details></li>'
@@ -232,6 +234,34 @@ def _replay(summary, events):
     )
 
 
+def _replay_stepper(summary, events):
+    if summary is None:
+        return _replay(summary, events)
+    by_id = {event.event_id: event for event in events}
+    notes = {
+        "first_batch": ("Release 1", "The next partially written record waits."),
+        "restart_and_second_batch": ("Restart + release 2", "Reopen at the durable checkpoint; finish the partial record, deliver one earlier shipment late and repeat one identical record."),
+        "final_batch": ("Release 3", "Consume remaining archived completed orders."),
+        "synthetic_schema_probe": ("Synthetic schema check", "One deliberately incompatible test row, not a real order. No observation was added."),
+    }
+    batches = []
+    for row in summary["checkpoint_timeline"]:
+        label, note = notes[row["stage"]]
+        batches.append({"label":label,"note":note,
+            "source_records":row["released_complete_rows"], "completed_cases":row["cumulative_unique_scored"],
+            "reviews":row["cumulative_reviews"], "cursor":f'line {row["cursor_line"]} · {row["cursor_byte"]:,} bytes',
+            "decision_cursor":row["topic_offsets"][0]["sequence"],
+            "new_reviews":[{"label":by_id[key].entity_ids[0],"reason":"Completed shipment exceeded the frozen elapsed-days cutoff."}
+                           for key in row["new_review_event_ids"]]})
+    view = {"description":"Actual local replay of archived completed orders through the file reader, persisted topic and frozen rule.",
+            "observation_grain":"order", "completed_label":"Unique orders assessed", "batches":batches,
+            "batch_match":summary["full_scores_and_lineage_match"], "runtime_model_calls":summary["runtime_llm_calls"],
+            "external_actions":summary["external_actions"],
+            "limitations":"The duplicate, intentionally late record, partial write and incompatible schema are controlled integrity checks. The delivery batches are replay order, not live shipments. No human verdicts were fabricated."}
+    return _bau(view) + disclose(_replay(summary, events).replace('id="bau"','id="bau-details"',1),
+                                "Exact restart, duplicate, late and schema receipts", "nw-bau-receipts")
+
+
 # Scoped styles: reuse the shared report layout without changing its renderer.
 STYLE = """
 .nw-evidence {overflow-wrap:anywhere}
@@ -267,11 +297,11 @@ def add_evidence_sections(html, report, held, observations, *, stream_summary):
     panel_marker = '<details class="section-disclosure" id="method-panel">'
     insertion = panel_marker if panel_marker in html else marker
     return (html.replace("</style>", STYLE + "</style>", 1)
-        .replace("</header>", "</header>" + anchors + _review_queue(held, observations), 1)
+        .replace("</header>", "</header>" + anchors + disclose(_review_queue(held, observations), "All orders to investigate", "review-queue-panel"), 1)
         .replace(insertion,
                  disclose(_mapping(report["source_mapping_receipt"], held, observations),
                           "What the data means (ontology)", "ontology-panel")
                  + disclose(_candidate_choices(report["candidate_audit"]),
                             "Compare six approaches", "candidate-panel")
-                 + disclose(_replay(stream_summary, held), "See recorded ongoing review", "bau-panel")
+                 + disclose(_replay_stepper(stream_summary, held), "See recorded ongoing review", "bau-panel")
                  + insertion, 1))

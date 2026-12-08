@@ -60,7 +60,7 @@ def _workload(report: Mapping[str, Any], context: ReviewDisplayContext) -> tuple
 
 
 def compact_header(report: Mapping[str, Any], context: ReviewDisplayContext, caption: str,
-                   navigation: str, auto_example: str) -> str:
+                   navigation: str, auto_example: str, lead_chart: str = "") -> str:
     """Use the explicit plain-language summary; do not compress truth by truncation."""
     summary = context.quick_summary
     if summary is None:
@@ -72,12 +72,16 @@ def compact_header(report: Mapping[str, Any], context: ReviewDisplayContext, cap
     headline, label, chips = _workload(report, context)
     example = (f'<p class="quick-example">{_text(summary.example)}</p>'
                if summary.example else auto_example)
+    action = f'<p><b>What to do:</b> {_text(summary.action)}</p>'
+    # For a chart-led report, the reviewer action travels with the headline,
+    # so the chart does not push the only actionable guidance off the phone.
+    chart_lead = action+lead_chart if lead_chart else ""
     return (
         f'<header class="quick-review"><p class="eyebrow">REFLEX · {_text(caption)}</p>'
         f'<h1>{_text(context.title)}</h1><p>{_text(summary.purpose)}</p>'
-        f'<p class="hero-number">{_text(headline)}</p><p class="hero-label">{_text(label)}</p>{chips}'
+        f'<p class="hero-number">{_text(headline)}</p><p class="hero-label">{_text(label)}</p>{chips}{chart_lead}'
         f'<p class="finding">{_text(summary.finding)}</p>'
         f'<p>{_text(summary.normal)}</p>{example}'
-        f'<p><b>What to do:</b> {_text(summary.action)}</p>'
+        f'{"" if lead_chart else action}'
         f'<p class="caveat">{_text(summary.limit)}</p>{navigation}</header>'
     )

@@ -5,6 +5,7 @@ from collections import Counter
 
 from reflex.review_html import FeaturePresentation, ReviewDisplayContext, render_lens_review_html
 from reflex.review_presentation import ReviewSummary
+from reflex.review_visuals import DotComparison, DotRow, PartitionChart, FlowStage
 
 from lens import LENS_ID, POLICY, policy_digest, version
 from dashboard import ontology_display, bau_display, add_method_section
@@ -46,11 +47,6 @@ def make_report(events, observed, profile: dict, replay: dict, ontology: dict) -
         key=lambda x: (abs(x["total_records"]-(first["total_records"] if first else 10)),
                        -x["score"],x["subject"]))
     chosen = ordinary[0] if ordinary else None
-    example_text = (f"{first['subject']}: {first['economic_records']}/{first['total_records']} tagged economics "
-                    f"({first['score']:.1%}), above 50%.") if first else "No publisher met the fixed majority rule."
-    normal_text = (f"Same capture: {chosen['subject']}: "
-                   f"{chosen['economic_records']}/{chosen['total_records']} ({chosen['score']:.1%})."
-                   if chosen else "No below-cutoff eligible example exists.")
     audit = {
         "report_format": "reflex.rule-review.v1",
         "lens": {"lens_id": LENS_ID, "lens_version": version(),
@@ -100,6 +96,23 @@ def make_report(events, observed, profile: dict, replay: dict, ontology: dict) -
     audit["ontology"] = ontology_display(ontology,profile)
     audit["bau"] = bau_display(replay,observed)
     audit["time_series_playbook"] = method_plan(audit)
+    return audit, render_saved_report(audit)
+
+
+def render_saved_report(audit: dict) -> str:
+    """Read the archived display evidence without refitting, fetching or intake."""
+    replay = audit["replay"]
+    total, marked, source_total = (replay[k] for k in ("observation_count", "alert_count", "all_publisher_observations"))
+    if source_total != total + replay["abstentions"] or not 0 <= marked <= total:
+        raise ValueError("saved publisher coverage counters do not reconcile")
+    groups = {row["group"]: row["row_count"] for row in replay["groups"]}
+    first = next(iter(audit["flagged_examples"]), None)
+    chosen = audit.get("same_capture_comparison")
+    example_text = (f"{first['subject']}: {first['economic_records']}/{first['total_records']} tagged economics "
+                    f"({first['score']:.1%}), above 50%.") if first else "No publisher met the fixed majority rule."
+    normal_text = (f"Same capture: {chosen['subject']}: "
+                   f"{chosen['economic_records']}/{chosen['total_records']} ({chosen['score']:.1%})."
+                   if chosen else "No below-cutoff eligible example exists.")
     summary = ReviewSummary(
         purpose="Find publishers mainly covering economics in one GDELT release.",
         finding="Sparse publishers were not assessed, not negative results.",
@@ -108,11 +121,21 @@ def make_report(events, observed, profile: dict, replay: dict, ontology: dict) -
         action="Check topics and tags; record your judgement.",
         limit="Coverage tags are not the probability of an economic event. No forecast.",
     )
+    charts = []
+    if first and chosen:
+        charts.append(DotComparison("Economics-tagged records in the same release", (
+            DotRow(first["subject"],first["economic_records"],first["total_records"]),
+            DotRow(chosen["subject"],chosen["economic_records"],chosen["total_records"])),
+            "Tagged economics","Other or untagged", "Each dot is one captured metadata record. Position is illustrative, not publication order; there is no historical baseline."))
+    charts.append(PartitionChart("Which publisher captures could be assessed?", (
+        FlowStage("Too sparse: not assessed",source_total-total),
+        FlowStage("Assessed, not marked",total-marked),
+        FlowStage("Marked for review",marked)), "All captured publisher labels; a sparse publisher is neither a positive nor a negative result."))
     context = ReviewDisplayContext(
         title="Which publishers focused on economics?",
-        purpose=(f"One 15-minute GDELT release. {total} of {len(events)} publishers had at least ten records; "
-                 f"{len(events)-total} were too sparse: not assessed, not negative results."),
-        item_plural="assessed publisher captures", item_singular="publisher capture",
+        purpose=(f"One 15-minute GDELT release. {total} of {source_total} publishers had at least ten records; "
+                 f"{source_total-total} were too sparse: not assessed, not negative results."),
+        item_plural="assessed publisher captures", item_singular="publisher capture", charts=tuple(charts),
         normal_explanation=example_text + " " + normal_text + " There is no historical baseline.",
         reviewer_action="Check topics and tags; record your judgement.",
         caveat="Fixed illustrative majority rule, not the probability of an economic event. No forecast or automatic action.",
@@ -129,6 +152,6 @@ def make_report(events, observed, profile: dict, replay: dict, ontology: dict) -
     # Keep the source-wide abstention count separate from eligible cases.
     display = dict(audit, workload_summary={
         "point_flags":marked, "eligible":total, "eligible_unit":"eligible publishers",
-        "abstained":len(events)-total, "abstained_label":"publishers not assessed (too sparse)",
+        "abstained":source_total-total, "abstained_label":"publishers not assessed (too sparse)",
     })
-    return audit, add_method_section(render_lens_review_html(display, context=context),audit)
+    return add_method_section(render_lens_review_html(display, context=context),audit)
