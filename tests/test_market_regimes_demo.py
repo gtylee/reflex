@@ -148,3 +148,27 @@ def test_frozen_candidate_calibration_and_replay(modules,tmp_path):
     negative=test[0].model_copy(update={"feature_values":dict(test[0].feature_values,observed_rv_bps=-1.)})
     with pytest.raises(ValueError,match="nonnegative"):
         loaded.candidate.score(loaded.model,[negative])
+
+
+def test_visible_technical_walkthrough_uses_actual_saved_score(modules):
+    source,lens,build = modules
+    from reflex.review import build_lens_review_report
+    from reflex.review_html import render_lens_review_html
+    from market_review_context import review_context
+
+    fit,selection,cal,test = (_rows(source,start,count) for start,count in ((0,35),(35,10),(45,30),(75,6)))
+    package=build_lens_package(fit_rows=fit,selection_rows=selection,calibration_rows=cal,
+        candidates=lens.CANDIDATES,goal=build.GOAL,calibration_rate=.02,
+        feature_metadata=source.FEATURE_METADATA,source_fingerprint="synthetic-test")
+    test[0]=test[0].model_copy(update={"feature_values":dict(test[0].feature_values,observed_rv_bps=10000.)})
+    report=build_lens_review_report(package,package.score(test))
+    item=report["flagged_examples_by_driver"][0]
+    context=review_context(report)
+    assert f"{item['score']:.5f}" in context.technical.score_explanation
+    assert f"{item['threshold']:.5f}" in context.technical.score_explanation
+    assert f"{item['reference_details']['log_residual_scale']:.6f}" in context.technical.score_explanation
+    assert "Worked example" in context.technical.score_explanation
+    html=render_lens_review_html(report,context=context)
+    assert "How REFLEX actually works" in html
+    assert f"{item['score']:.5f}" in html
+    assert "No reviewer verdicts have been recorded" in html

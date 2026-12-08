@@ -5,7 +5,6 @@ import argparse
 import csv
 import json
 from collections import Counter
-from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from math import log1p
@@ -23,7 +22,7 @@ from reflex.review_html import render_lens_review_html
 from market_lens import CANDIDATES, EVENT_TYPE, TARGET, bind
 from market_source import (EUR, BTC, FEATURES, FEATURE_METADATA, START, SELECT, CALIBRATE, TEST, END,
                     read_bars, complete_hours, block, half_features)
-from market_review_context import CONTEXT
+from market_review_context import review_context
 
 GOAL = "Review completed market hours with unexpectedly high second-half realized price variability"
 RATE = .02
@@ -309,10 +308,7 @@ def build(eurusd,btc,out,*,runtime_limit=0):
     report["fit_diagnostics"]["ontology"] = report["ontology"]
     report["fit_diagnostics"]["bau"] = report["bau"]
     save(out/"review-report.json",report)
-    context=CONTEXT
-    if selected.candidate.version=="median-v1":
-        context=replace(context,normal_explanation="REFLEX learns separate historical EUR/USD and BTC/USDT typical variability. It compares completed second half-hours with each market's historical median; variability is shown in basis points (100 bp = 1%).")
-    (out/"review-dashboard.html").write_text(render_lens_review_html(report,context=context),encoding="utf-8")
+    (out/"review-dashboard.html").write_text(render_lens_review_html(report,context=review_context(report)),encoding="utf-8")
     summary={"selected_candidate":selected.manifest["candidate_ref"],"lens_version":selected.version,
          "source_fingerprint":source_fingerprint,"candidate_comparison":result,"feature_extraction_cost":feature_costs,
          "partitions":{name:{"rows":len(part),"by_market":dict(Counter(row.subject for row in part)),
