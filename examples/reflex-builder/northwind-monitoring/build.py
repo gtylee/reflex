@@ -16,6 +16,7 @@ from source import load_completed_orders
 from review_context import review_context
 from replay import run_stream
 from dashboard import add_evidence_sections
+from candidate_audit import compare_typical_times
 
 # Calendar boundaries declared before fitting; equal completion dates remain
 # together. Feature windows may start before a boundary because the observation
@@ -71,6 +72,14 @@ def build(data: Path, sql: Path, out: Path, *, stream=True):
         f"{source_receipt['unavailable_shipment_date_count']} orders with missing shipment dates abstained; no lateness inferred.",
         "No independent anomaly labels; counts are review workload, not precision/recall. No cause or SLA breach inferred."))
     report["source_mapping_receipt"] = source_receipt
+    diagnostics = compare_typical_times([feature_row(e) for e in fit], [feature_row(e) for e in selection])
+    original_losses = [row["median_absolute_error_days"] for row in diagnostics["results"]
+                       if row["participated_in_frozen_selection"]]
+    package_losses = [row["loss"] for row in package.manifest["candidate_selection"]]
+    if sorted(original_losses) != sorted(package_losses):
+        raise RuntimeError("audit comparisons differ from frozen candidate selection")
+    report["candidate_audit"] = diagnostics
+    _save(out/"candidate-audit.json", diagnostics)
     # Recompute calibration tie count and show actual review denominator.
     calibration_scores = package.score([feature_row(e) for e in calibration])
     ties = sum(obs.value["score"] == package.threshold for obs in calibration_scores)
@@ -96,7 +105,7 @@ def build(data: Path, sql: Path, out: Path, *, stream=True):
              expected=obs.value["expected_days"], flagged=obs.value["is_anomaly"], evidence=obs.supporting_event_ids)
              for obs in sorted(observations,key=lambda obs: (-obs.value["score"],obs.subject))[:5]],
         "fit_diagnostics": package.manifest["fit_diagnostics"], "label_status": "No independent anomaly labels; no accuracy claim.",
-        "stream_replay": stream_summary}
+        "stream_replay": stream_summary, "candidate_audit": diagnostics}
     _save(out/"summary.json", summary)
     return summary
 

@@ -31,8 +31,10 @@ through the actual bounded append-only JSONL adapter and topic listener.
 
 Open `review-dashboard.html` in a browser. It uses the shared mobile-friendly
 REFLEX review renderer, with an explicit domain-specific technical walkthrough.
-From the header, jump to **actual ontology** for all five foreign keys,
-measured cardinality and row lineage, or **BAU replay** to expand the recorded
+From the header, jump to **Orders to review** for the actual queue, **What the
+data means** for all five verified foreign keys, measured cardinality and row
+lineage, **Compare methods** for the measured comparison options, or **See
+ongoing review** to expand the recorded
 receipt at each release. These are static records of the actual local replay,
 not a live dashboard sending new events. The build-only option explicitly
 shows that no BAU execution was performed.
@@ -47,6 +49,8 @@ The following local artifacts are written; they are not committed:
 - `review-report.json`: evidence-first review, group diagnostics, all three
   flagged examples, comparable unflagged order, exact additive contributions.
 - `summary.json`: compact actual fit/calibration/replay outcome.
+- `candidate-audit.json`: extra method diagnostics on the same original fit
+  and selection blocks, separate from the frozen candidate decision.
 - `stream/`: demonstration approval, actual append-only source, SQLite cursors
   and topic log, event ledger, runtime state, and `stream-report.json`. The latter includes the actual
   per-release committed observation/review IDs, cursor/offsets, duplicate/late
@@ -102,6 +106,38 @@ less than 20 fitting cases use the pooled fallback. Both candidates achieved
 simpler pooled candidate won the declared tie break. Refit it on the combined
 432 training orders to a 7-day median. This is useful evidence that a more
 complex comparison is not necessarily better; MAE is not anomaly precision.
+
+### Why not a more elaborate detector?
+
+The original two candidates participated in frozen model selection. As a
+separate diagnostic, use the same 327 early training orders and the same 105
+later training orders to examine four other ordinary-time comparisons. None
+participates in package selection or changes the calibration or held-back
+results. Groups require at least 20 earlier cases and otherwise use the
+all-order median.
+
+| Comparison | Median absolute error (days) | Mean absolute error (days) |
+|---|---:|---:|
+| All-order median (selected) | 2.0 | 3.39048 |
+| Shipper × one/multiple lines (original alternative) | 2.0 | 3.39048 |
+| Shipper only (diagnostic) | 2.0 | 3.39048 |
+| Line count category only (diagnostic) | 2.0 | 3.40952 |
+| Order quarter (diagnostic) | 2.0 | 3.39048 |
+| Order month (diagnostic) | 2.0 | 3.55714 |
+
+The original shipper/size model falls back to the all-order reference for 20
+of 105 later training cases. All three shipper medians are 7 days. None of
+the four extra variants improves either error measure. The fitting period
+has only about one year of completed shipments, so the seasonal comparisons
+cannot establish repeatable annual effects.
+
+We do not introduce unsupervised clustering or Gaussian mixtures merely
+because they exist: grouping on the observed shipment duration could make
+slow orders their own peers, while a shipper ID is a category rather than a
+distance. More elaborate grouping would need defensible features and evidence
+of useful reviews. These are measures of usual-time estimate quality, not
+detection accuracy or causal explanations. The separate review budget
+controls workload, not the prevalence of genuinely problematic orders.
 
 The measured fitted package version is `ddd1dd85dbc68f86` (SHA-256
 `ddd1dd85dbc68f8661ffc84b323d3009e03aa072fc5cd22ac671b93a22031478`),

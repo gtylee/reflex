@@ -21,7 +21,7 @@ EXAMPLE = Path(__file__).resolve().parents[1]/"examples/reflex-builder/northwind
 def modules(monkeypatch):
     # Examples are standalone scripts. Isolate their local module names so they
     # cannot alias an unrelated example's lens or loader in a shared test run.
-    names = ("source", "lens", "replay", "review_context", "build", "dashboard")
+    names = ("source", "lens", "replay", "review_context", "build", "dashboard", "candidate_audit")
     previous = {name: sys.modules.pop(name, None) for name in names}
     monkeypatch.syspath_prepend(str(EXAMPLE))
     try:
@@ -116,6 +116,23 @@ def test_reloaded_package_replays_through_actual_local_stream(modules, tmp_path)
     assert stages[-1]["pending_review"] and stages[-1]["new_review_event_ids"] == []
 
 
+def test_candidate_audit_uses_only_earlier_complete_cases(modules):
+    source, lens, *_, audit = modules
+    start = datetime(1997, 1, 1, tzinfo=timezone.utc)
+    fit = [lens.feature_row(_event(source, i, shipped=start+timedelta(days=i), days=7,
+                                  lines=2, shipper=1)) for i in range(1, 30)]
+    selection = [lens.feature_row(_event(source, i, shipped=start+timedelta(days=i),
+                                        days=8, lines=1, shipper=2)) for i in range(30, 35)]
+    result = audit.compare_typical_times(fit, selection)
+    assert result["fit_rows"] == 29 and result["selection_rows"] == 5
+    assert [row["id"] for row in result["results"] if row["participated_in_frozen_selection"]] == ["pooled", "shipper-size"]
+    assert all(row["median_absolute_error_days"] == row["mean_absolute_error_days"] == 1
+               for row in result["results"])
+    assert result["results"][2]["selection_fallback_count"] == 5
+    with pytest.raises(ValueError, match="finish before"):
+        audit.compare_typical_times(fit, fit[-1:])
+
+
 def test_wrong_sql_fingerprint_fails_closed(modules, tmp_path):
     source, *_ = modules
     sql = tmp_path/"modified.sql"
@@ -128,13 +145,21 @@ def test_exact_sample_and_dashboard_when_source_is_available(modules, tmp_path):
     data, sql = os.environ.get("REFLEX_NORTHWIND_DATA"), os.environ.get("REFLEX_NORTHWIND_SQL")
     if not data or not sql:
         pytest.skip("set REFLEX_NORTHWIND_DATA and REFLEX_NORTHWIND_SQL to the pinned local extract")
-    source, _, _, _, example, _ = modules
+    source, _, _, _, example, _, _ = modules
     out = tmp_path/"report"
     result = example.build(Path(data), Path(sql), out, stream=True)
     assert result["orders"] == 830 and result["completed_orders"] == 809
     assert result["abstained_missing_shipment"] == 21
     assert [p["count"] for p in result["time_blocks"].values()] == [327,105,166,211]
     assert result["selected_candidate"].endswith("baseline-pooled-v1")
+    assert result["package_sha256"] == "ddd1dd85dbc68f8661ffc84b323d3009e03aa072fc5cd22ac671b93a22031478"
+    audit = result["candidate_audit"]
+    assert audit["fit_rows"] == 327 and audit["selection_rows"] == 105
+    assert [row["median_absolute_error_days"] for row in audit["results"]] == [2.] * 6
+    assert [row["mean_absolute_error_days"] for row in audit["results"]] == pytest.approx(
+        [3.3904761904761904, 3.3904761904761904, 3.3904761904761904,
+         3.4095238095238094, 3.3904761904761904, 3.557142857142857])
+    assert audit["results"][1]["selection_fallback_count"] == 20
     assert result["threshold_days"] == 22 and result["calibration_flags"] == 8
     assert result["held_back_flags"] == 3 and result["held_back_count"] == 211
     html = (out/"review-dashboard.html").read_text()
@@ -143,6 +168,10 @@ def test_exact_sample_and_dashboard_when_source_is_available(modules, tmp_path):
     assert "max(0, 35 − 7) = 28 extra days" in html
     assert "No normalization or clustering is needed" in html
     assert 'id="ontology"' in html and 'id="bau"' in html
+    assert 'id="candidate-choices"' in html and 'id="review-queue"' in html
+    assert "None of the four extra alternatives improved" in html
+    assert "Gaussian mixture model?" in html
+    assert "queue of possible problems, not a list of proven mistakes" in html
     assert "Orders.ShipVia" in html and "FK_Orders_Shippers" in html
     assert "2,155 / 2,155" in html
     assert "1998-04-08 − 1998-03-04" in html

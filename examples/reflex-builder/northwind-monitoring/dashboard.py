@@ -18,6 +18,90 @@ def entry(key, value):
     return f"<dt>{text(key)}</dt><dd>{text(value)}</dd>"
 
 
+def _review_queue(held, observations):
+    rows = []
+    for event, obs in sorted(zip(held, observations, strict=True),
+                             key=lambda pair: -pair[1].value["score"]):
+        value = obs.value
+        if not value["is_anomaly"]:
+            continue
+        elapsed = value["features"]["days_to_ship"]
+        rows.append(
+            f'<li class="nw-card"><h3>{text(obs.subject)}</h3>'
+            f'<p>{text(event.attributes["order_date"])} to {text(event.event_time.date().isoformat())}</p>'
+            f'<div class="comparison"><div><span>Days to ship</span><strong>{elapsed:g} days</strong></div>'
+            f'<div><span>Usual time</span><strong>{value["expected_days"]:g} days</strong></div></div>'
+            f'<p><b>{value["score"]:g} extra days</b> &gt; {value["threshold"]:g}-day review cutoff.</p>'
+            f'<p>{event.attributes["line_count"]} order lines · recorded shipper {event.attributes["shipper_id"]}</p>'
+            '<p>Check the dates, recorded shipping history, and any reason for the delay. '
+            'The data cannot tell us why it took longer.</p></li>')
+    return (
+        '<section id="review-queue" class="nw-evidence"><p class="eyebrow">Results · what to check</p>'
+        '<h2>Orders to investigate</h2>'
+        f'<p>{len(rows)} completed orders cross the review cutoff. '
+        'This is a queue of possible problems, not a list of proven mistakes.</p>'
+        f'<ul class="nw-keys">{"".join(rows) if rows else "<li>No orders crossed the cutoff.</li>"}</ul>'
+        '<p>Record whether each review was useful, not useful, or needs more context. '
+        'Do not penalise a carrier or alter a process on the score alone.</p></section>')
+
+
+def _candidate_choices(audit):
+    cards = []
+    for row in audit["results"]:
+        name = row["name"]
+        trial = ("Original candidate" if row["participated_in_frozen_selection"] else
+                 "Extra diagnostic only")
+        group_sizes = ", ".join(f"{label}: {n}" for label, n in row["fit_group_sizes"].items())
+        median_error = f"{row['median_absolute_error_days']:.1f} days"
+        mean_error = f"{row['mean_absolute_error_days']:.2f} days"
+        cards.append(
+            f'<li class="nw-card"><p class="eyebrow">{trial}</p><b>{text(name)}</b>'
+            f'<p>{text(row["rationale"])}</p>'
+            f'<dl class="nw-facts">{entry("Typical error (median)", median_error)}'
+            f'{entry("Average error (mean)", mean_error)}'
+            f'{entry("Groups with enough earlier orders", row["supported_group_count"])}'
+            f'{entry("Later orders needing all-order fallback", row["selection_fallback_count"])}</dl>'
+            f'<details><summary>Earlier orders per group</summary><p>{text(group_sizes)}</p></details></li>')
+    pooled = audit["results"][0]
+    peer = audit["results"][1]
+    if pooled["median_absolute_error_days"] == peer["median_absolute_error_days"]:
+        comparison = "The original all-order and shipper/size comparisons tied. Keep the simpler median."
+    elif pooled["median_absolute_error_days"] < peer["median_absolute_error_days"]:
+        comparison = "The original all-order comparison made smaller typical errors."
+    else:
+        comparison = "The original shipper/size comparison made smaller typical errors."
+    others = audit["results"][2:]
+    if all(row["median_absolute_error_days"] >= pooled["median_absolute_error_days"]
+           and row["mean_absolute_error_days"] >= pooled["mean_absolute_error_days"] for row in others):
+        extra = "None of the four extra alternatives improved the typical or average error against the all-order median."
+    else:
+        extra = "Some extra diagnostics differed; assess any improvement in a separately proposed version."
+    return (
+        '<section id="candidate-choices" class="nw-evidence"><p class="eyebrow">Build · choose the simplest good comparison</p>'
+        '<h2>How did we decide what counts as usual?</h2>'
+        f'<p>Learn from {count(audit["fit_rows"])} earlier completed orders. '
+        f'Compare typical shipping-time estimates on {count(audit["selection_rows"])} later training orders '
+        'before using the separate review-cutoff and held-back periods.</p>'
+        '<p>Each comparison guesses the usual number of shipping days from earlier orders. '
+        'The absolute error is how many days away that guess was from the observed duration. '
+        'The middle error (median) limits the influence of unusually long cases. '
+        'The average error is a secondary check; lower is better for estimating usual duration.</p>'
+        f'<p>Groups need at least {audit["minimum_fit_group_rows"]} earlier orders; smaller groups fall back '
+        'to the all-order median. No later cases are used to estimate that median.</p>'
+        f'<p><b>Decision:</b> {text(comparison)} {text(extra)} '
+        'The extra alternatives below did not enter the original selection '
+        'and do not change the approved demonstration package.</p>'
+        f'<ul class="nw-keys">{"".join(cards)}</ul>'
+        '<h3>Why not clustering or a Gaussian mixture model?</h3>'
+        '<p>Grouping orders into clusters (including a Gaussian mixture) might help if orders belonged to distinct processes. '
+        'Here, grouping the very shipment time we want to assess can treat a cluster of long delays as ordinary. '
+        'The recorded shipper numbers are IDs, not measurements. '
+        'More elaborate groups would need enough repeat examples and evidence that they improve the review. '
+        'So the simple, explainable business comparisons are the useful first step.</p>'
+        f'<p class="note">{text(audit["seasonality_limit"])} {text(audit["evaluation_limit"])} '
+        'A 5% review budget is a separate decision about workload, not an estimate of the number of mistakes.</p></section>')
+
+
 def _mapping(receipt, held, observations):
     relationships = "".join(
         f'<li class="nw-card"><b>{text(row["source"])}</b><span class="nw-edge">many → one</span>'
@@ -48,14 +132,14 @@ def _mapping(receipt, held, observations):
         + entry("Missing dates", receipt["mapping"]["missing_shipment"]))
     return (
         '<section class="nw-evidence" id="ontology"><p class="eyebrow">Build · actual source evidence</p>'
-        '<h2>Ontology result: six tables, one completed order</h2>'
-        '<p>This semantic map defines the identities, joins and meaning of a reviewable completion. '
-        'It is an explicit application mapping validated against declared SQL foreign keys, '
+        '<h2>What the data means (ontology)</h2>'
+        '<p>These six tables describe orders, their detail lines, customers, products, suppliers and shippers. The map explains how they connect to a completed shipment. '
+        'The connections were checked against the database’s declared keys. This is a code-defined mapping, '
         'not an LLM-inferred ontology or an operator-approved production mapping.</p>'
-        f'<ul class="nw-counts">{table_counts}</ul><h3>Five verified relationships</h3>'
-        '<p class="note">Read each arrow from referencing row to its unique parent. All references matched; '
-        'many-to-one joins can multiply header facts unless details are grouped first.</p>'
-        f'<ul class="nw-relations">{relationships}</ul><h3>Meaning and availability</h3>'
+        f'<ul class="nw-counts">{table_counts}</ul><h3>Five verified links between tables</h3>'
+        '<p class="note">Follow each arrow from a record to the record it refers to. All references matched; '
+        'several product lines may belong to one order. Count the lines first so the order is counted only once.</p>'
+        f'<ul class="nw-relations">{relationships}</ul><h3>What we can know when an order ships</h3>'
         f'<dl class="nw-facts">{feature_details}</dl>'
         '<p>Only after shipment is recorded can we use the elapsed interval. Line count and shipper '
         'are assumed available then, because the sample has no modification timestamps. '
@@ -88,10 +172,10 @@ def _replay(summary, events):
                 '<p>Not run in this build. No recorded runtime evidence is available.</p></section>')
     by_id = {event.event_id: event for event in events}
     stage_copy = {
-        "first_batch": ("Release 1 · partial row waits", "A complete line is required before consumption; the incomplete tail waits."),
-        "restart_and_second_batch": ("Release 2 · reopen and resume", "Close and recreate the source/listener/runtime handles, append the missing newline, and release a late completion plus an identical duplicate."),
+        "first_batch": ("Release 1 · partial row waits", "The last record was only partly written. REFLEX waits rather than scoring an incomplete order."),
+        "restart_and_second_batch": ("Release 2 · reopen and resume", "The listener restarts and resumes from its saved place. Complete the unfinished record, release one earlier shipment late, and replay one identical record."),
         "final_batch": ("Release 3 · remaining held-back orders", "Consume the remaining records without changing the approved package."),
-        "synthetic_schema_probe": ("Schema-change probe · stop before scoring", "Append a separate synthetic incompatible row to demonstrate the guard. This is not a historical order."),
+        "synthetic_schema_probe": ("Schema-change probe · stop before scoring", "Send a deliberately changed-format test record. REFLEX stops before scoring it. This is not a historical order."),
     }
     panels = []
     for row in summary["checkpoint_timeline"]:
@@ -102,8 +186,8 @@ def _replay(summary, events):
             + entry("Cumulative unique observations", count(row["cumulative_unique_scored"]))
             + entry("New reviews", count(len(row["new_review_event_ids"])))
             + entry("Cumulative reviews", count(row["cumulative_reviews"]))
-            + entry("Cursor line", count(row["cursor_line"]))
-            + entry("Cursor byte", count(row["cursor_byte"]))
+            + entry("Saved file position (line)", count(row["cursor_line"]))
+            + entry("Saved file position (bytes)", count(row["cursor_byte"]))
             + entry("Duplicate suppressed", count(row["duplicates"]))
             + entry("Late events accepted", count(row["late_arrivals"]))
             + entry("Incomplete bytes waiting", count(row["incomplete_tail_bytes"]))
@@ -123,14 +207,14 @@ def _replay(summary, events):
     cursor = f"{count(status['line_number'])} lines / {count(status['byte_offset'])} bytes"
     return (
         '<section class="nw-evidence" id="bau"><p class="eyebrow">Serve · recorded local replay</p>'
-        '<h2>Ongoing BAU: what happens as data arrive</h2>'
+        '<h2>Ongoing review (BAU): what happens as shipments arrive</h2>'
         '<p>This is the record of an actual bounded local replay of held-back historical completions, '
         'not a live Northwind feed. Select each release below to examine its measured receipt. '
         'No network connection or model call is made by this page.</p>'
         f'<ul class="nw-counts"><li><strong>{count(summary["runtime_observations"])}</strong>Unique observations</li>'
         f'<li><strong>{count(summary["review_flags"])}</strong>Review requests</li>'
         f'<li><strong>{count(summary["runtime_llm_calls"])}</strong>Runtime model calls</li></ul>'
-        '<p class="nw-flow">Append-only JSONL → durable cursor → topic listener → approved Reaction → review queue</p>'
+        '<p class="nw-flow">New records → saved file position → event listener → approved rule → review queue</p>'
         f'<ol class="nw-timeline">{"".join(panels)}</ol>'
         '<h3>Recovery and source integrity checks</h3>'
         f'<dl class="nw-facts">{entry("Partial order held across restart", by_id[summary["partial_event_id"]].entity_ids[0])}'
@@ -140,9 +224,9 @@ def _replay(summary, events):
         f'{entry("Final topic offset", final_offset["sequence"])}{entry("Quarantined", final_offset["quarantined"])}'
         f'{entry("Full scores and lineage equal frozen batch", "Verified" if summary["full_scores_and_lineage_match"] else "Not verified")}'
         f'{entry("Synthetic incompatible row unscored", "Verified" if summary["synthetic_breaking_schema_unscored"] else "Not verified")}</dl>'
-        '<p>The local harness approves this exact package only for the recorded demonstration. '
-        'A real operator must approve the source and version, set a poll cadence and retention policy, '
-        'watch freshness, review failures and decide whether a new schema or lens should be approved. '
+        '<p>The demonstration uses a scripted approval of the saved rule, not a real operator approval. '
+        'A real operator must approve the source and rule, decide how often to check for new records and how long to keep them, '
+        'watch for stale or failed data and decide whether a changed data format or scoring rule needs review. '
         'No external action or fabricated human verdict follows from any flag.</p></section>'
     )
 
@@ -175,9 +259,12 @@ def add_evidence_sections(html, report, held, observations, *, stream_summary):
     marker = '<section class="technical" id="method">'
     if html.count(marker) != 1 or html.count("</style>") != 1 or html.count("</header>") != 1:
         raise ValueError("unexpected shared review dashboard layout")
-    anchors = ('<p class="nw-links"><a href="#ontology">See the actual ontology ↓</a> · '
-               '<a href="#bau">Inspect BAU replay ↓</a></p>')
+    anchors = ('<p class="nw-links"><a href="#review-queue">Orders to review ↓</a> · '
+               '<a href="#ontology">What the data means ↓</a> · '
+               '<a href="#candidate-choices">Compare methods ↓</a> · '
+               '<a href="#bau">See ongoing review ↓</a></p>')
     return (html.replace("</style>", STYLE + "</style>", 1)
-        .replace("</header>", anchors + "</header>", 1)
+        .replace("</header>", anchors + "</header>" + _review_queue(held, observations), 1)
         .replace(marker, _mapping(report["source_mapping_receipt"], held, observations)
+                 + _candidate_choices(report["candidate_audit"])
                  + _replay(stream_summary, held) + marker, 1))

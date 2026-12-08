@@ -6,9 +6,14 @@ from reflex.review_technical import TechnicalReviewContext
 def review_context(package, report):
     peer_selected = bool(package.model["use_peers"])
     comparison = ("earlier orders handled by the same recorded shipper and with one or multiple lines. "
-                  "Groups with too few examples use the pooled reference." if peer_selected else
-                  "the median shipment time of all earlier completed orders. A more segmented shipper/size "
-                  "comparison did not win the earlier training-only check.")
+                  "Groups with too few examples use the all-order comparison." if peer_selected else
+                  "the middle (median) shipping time of earlier completed orders. Comparing separately by shipper and order-line count "
+                  "did no better on the later training check.")
+    if not peer_selected:
+        usual = package.model["pooled"]["median_days"]
+        comparison += (f" The learned usual time is {usual:g} calendar days; "
+                       f"review an order only if it took more than {usual+package.threshold:g} days "
+                       f"({package.threshold:g} extra days).")
     source = report["source_mapping_receipt"]
     examples = report["flagged_examples_by_driver"]
     example = ""
@@ -21,12 +26,12 @@ def review_context(package, report):
         example = f" Worked example: {row['subject']}, max(0, {observed:g} − {reference:g}) = {score:g} extra days, greater than cutoff {row['threshold']:g}."
     return ReviewDisplayContext(
         title="Which completed orders took unusually long to ship?",
-        purpose="Review orders only after their shipment date is recorded. Prioritize unusually long order-to-shipment times.",
+        purpose="Once a shipment is recorded, identify orders worth investigating because they took unusually long to ship. This does not predict when an open order will ship.",
         item_singular="order", item_plural="orders",
         normal_explanation=f"REFLEX compares each completed order with {comparison} Typical values are comparisons, not delivery promises.",
-        reviewer_action="Open the order header and detail lines, verify order and shipment dates, then check for a legitimate explanation. Record your judgement; no automatic action is taken.",
-        caveat="Microsoft Northwind is a historical teaching sample, not real commerce. These are completed-order review leads, not early warnings, delivery SLAs, customer or carrier blame, or validated anomalies. Missing shipment dates are not scored.",
-        group_explanation="The optional comparison groups use the recorded shipper ID and whether the order has one or multiple lines. These are statistical contexts, not carrier rankings. " + ("The peer candidate was selected." if peer_selected else "The simpler pooled candidate was selected."),
+        reviewer_action="Check the order date, shipment date and shipping records first. Ask whether there is a legitimate explanation. Record your judgement; no automatic action is taken.",
+        caveat="Microsoft Northwind is a historical teaching sample, not real commerce. These scores suggest where to look, not proof of a mistake, missed delivery promise or carrier responsibility. Missing shipment dates are not scored.",
+        group_explanation="The optional comparison groups use the recorded shipper ID and whether the order has one or multiple lines. These help compare similar orders, not rank carriers. " + ("The peer candidate was selected." if peer_selected else "One typical time for all orders worked as well on the training comparison."),
         group_investigation="Inspect the underlying examples and recorded dates before drawing conclusions or changing the review budget.",
         technical=TechnicalReviewContext(
             source_explanation=(f"Northwind has {source['orders']} order headers, {source['completed_orders']} recorded shipments and "
@@ -35,24 +40,24 @@ def review_context(package, report):
                 "Five declared foreign keys were validated at their actual grains, including Orders.ShipVia to Shippers.ShipperID; "
                 "aggregate distinct detail lines to one order rather than multiply header facts. Customer/product/supplier keys verify "
                 "integrity; mutable catalog stock, supplier and price fields are not model inputs."),
-            split_explanation="Order by recorded shipment completion date, keeping date ties together. A window may begin before a split date; "
+            split_explanation="Learn only from shipments recorded before the next stage begins. Keep shipments on the same date together. An order may have been placed earlier; "
                 "only its completion makes the measured elapsed days available. No later completion contributes to fit, selection or calibration.",
             candidate_labels={"northwind.completed-order-delay@baseline-pooled-v1": "One pooled median",
                               "northwind.completed-order-delay@peer-carrier-size-v1": "Shipper and line-count medians"},
-            candidate_comparison="Compare the median absolute prediction error in calendar days on the later training block. "
-                "The simpler pooled reference wins ties. This measures fit to usual duration, not detection precision or causal accuracy.",
-            grouping_explanation="The optional peers use recorded shipper ID (categorical, not ordinal) crossed with one versus multiple detail lines. "
-                "Do not assign peers using shipment duration. Each supported group needs 20 fitting rows; otherwise use the pooled median. "
+            candidate_comparison="Compare how far each estimate of the usual shipping time was from the actual days on later training orders. "
+                "The middle error (median) is less affected by unusually long shipments. Prefer the simpler all-order comparison when results tie. This measures usual-time fit, not whether a review finds a genuine problem.",
+            grouping_explanation="The optional groups compare orders with the same recorded shipper and one versus multiple product lines. A shipper ID is a category, not a measured number. "
+                "Do not group by the shipping time being scored. Groups need 20 earlier orders; otherwise use the all-order median. "
                 "These groups are descriptive, not carrier performance grades.",
             scaling_explanation="No normalization or clustering is needed: every score is measured in excess calendar days. "
                 "Line count and carrier ID are candidate grouping context only. They make zero direct contribution to the score.",
             score_explanation="Score = max(0, observed shipment days − the fitted median). Faster shipments cannot raise the score. "
                 "All positive score contribution is the duration gap, not a causal explanation or probability." + example,
-            cutoff_explanation="Fit the selected model on both training blocks, freeze it, then compute the empirical upper quantile on calibration only. "
-                "A score strictly greater than cutoff is flagged; ties are not. The 5% target describes the calibration review workload, not a guaranteed future rate.",
-            limitations="Historical teaching sample only. No anomaly labels or actual delivery timestamps. Missing shipment dates abstain. "
+            cutoff_explanation="Learn the chosen usual time from both training blocks and save it. Use a separate set of later orders to set a cutoff that limits the review workload. "
+                "Only an extra delay greater than the cutoff is marked for review; one exactly equal is not. The 5% target describes the calibration review workload, not a guaranteed future rate.",
+            limitations="Historical teaching sample only. No independent records of genuine anomalies or actual delivery times. Orders without a shipment date cannot be assessed. "
                 "Line and shipper snapshot facts are assumed available by completion, but modification timestamps are absent. "
-                "This cannot identify a delay while an order remains open, diagnose a cause or establish an SLA breach.",
+                "This cannot tell whether an open order is already late, explain the cause or establish that a delivery promise was broken.",
             feedback_explanation="A reviewer can mark a finding useful, not useful or needs context and record a rationale tied to the exact observation "
                 "and package. A change in the source mapping, median or review budget needs a new version, replay and explicit approval. "
                 "The local demo uses scripted approval solely for replay; no human verdicts or external actions are fabricated.",
