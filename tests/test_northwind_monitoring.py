@@ -1,0 +1,142 @@
+"""Northwind example boundaries; synthetic unit fixtures and optional exact sample."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import importlib
+import os
+from pathlib import Path
+import shutil
+import sys
+
+import pytest
+
+from reflex.core import build_lens_package, load_lens_package
+from reflex.core.models.events import NativeEvent
+from reflex.review import build_lens_review_report
+
+EXAMPLE = Path(__file__).resolve().parents[1]/"examples/reflex-builder/northwind-monitoring"
+
+
+@pytest.fixture
+def modules(monkeypatch):
+    # Examples are standalone scripts. Isolate their local module names so they
+    # cannot alias an unrelated example's lens or loader in a shared test run.
+    names = ("source", "lens", "replay", "review_context", "build")
+    previous = {name: sys.modules.pop(name, None) for name in names}
+    monkeypatch.syspath_prepend(str(EXAMPLE))
+    try:
+        yield tuple(importlib.import_module(name) for name in names)
+    finally:
+        for name, value in previous.items():
+            sys.modules.pop(name, None)
+            if value is not None:
+                sys.modules[name] = value
+
+
+def _event(source, order_id, *, shipped, days=7, lines=2, shipper=1):
+    return NativeEvent(event_id=f"northwind/order/{order_id}/shipped", event_type=source.EVENT,
+        event_time=shipped, entity_ids=(f"Order {order_id}",), source=source.SOURCE,
+        attributes={"order_id": str(order_id), "order_date": (shipped-timedelta(days=days)).date().isoformat(),
+                    "line_count": lines, "shipper_id": shipper},
+        provenance={"source_fingerprint": "synthetic-test-fixture", "order_header": f"fixture/{order_id}"})
+
+
+def test_completion_grain_and_peer_context_are_separate_from_delay(modules):
+    source, lens, *_ = modules
+    shipped = datetime(1998, 1, 1, tzinfo=timezone.utc)
+    e = _event(source, 1, shipped=shipped, days=7)
+    slower = _event(source, 2, shipped=shipped, days=30)
+    normal, slow = lens.feature_row(e), lens.feature_row(slower)
+    assert normal.feature_values == {"days_to_ship": 7., "line_count": 2., "shipper_id": 1.}
+    assert lens.group_key(normal) == lens.group_key(slow)
+    assert normal.window_end == e.event_time
+    assert normal.supporting_event_ids == (e.event_id,)
+    peers = [lens.feature_row(_event(source, i, shipped=shipped, days=7)) for i in range(10,30)]
+    model = lens.CANDIDATES[1].fit(peers)
+    details = lens.CANDIDATES[1].explain(model, slow)
+    assert details["expected_days"] == 7 and details["excess_days"] == 23
+    assert details["feature_contributions"] == {"days_to_ship": 23., "line_count": 0., "shipper_id": 0.}
+    short_fit = lens.CANDIDATES[1].fit(peers[:19])
+    assert lens.CANDIDATES[1].review_group(short_fit, slow) == "pooled"
+
+
+@pytest.mark.parametrize("alteration", ["wrong-id", "future-order-date", "missing-line-count", "fractional-shipper"])
+def test_invalid_completed_event_rejects_before_scoring(modules, alteration):
+    source, lens, *_ = modules
+    event = _event(source, 1, shipped=datetime(1998, 1, 1, tzinfo=timezone.utc))
+    attrs = dict(event.attributes)
+    if alteration == "wrong-id":
+        event = event.model_copy(update={"event_id": "different"})
+    elif alteration == "future-order-date":
+        attrs["order_date"] = "1998-01-02"
+    elif alteration == "missing-line-count":
+        attrs.pop("line_count")
+    else:
+        attrs["shipper_id"] = 1.5
+    with pytest.raises(ValueError):
+        lens.feature_row(event.model_copy(update={"attributes": attrs}))
+
+
+def test_reloaded_package_replays_through_actual_local_stream(modules, tmp_path):
+    source, lens, replay, *_ = modules
+    start = datetime(1997, 1, 1, tzinfo=timezone.utc)
+    events = [_event(source, i, shipped=start+timedelta(days=i), days=7 if i<54 else 35)
+              for i in range(1, 57)]
+    package = build_lens_package(fit_rows=[lens.feature_row(e) for e in events[:24]],
+        selection_rows=[lens.feature_row(e) for e in events[24:30]],
+        calibration_rows=[lens.feature_row(e) for e in events[30:42]],
+        candidates=lens.CANDIDATES, goal="Synthetic completion delay compatibility check", calibration_rate=.1,
+        feature_metadata=lens.FEATURE_METADATA, source_fingerprint="synthetic-test-fixture")
+    path = package.save(tmp_path/"lens.json")
+    package = load_lens_package(path, lens.CANDIDATES)
+    assert package.candidate.version == "baseline-pooled-v1"
+    held = events[42:]
+    observations = package.score([lens.feature_row(e) for e in held])
+    assert sum(o.value["is_anomaly"] for o in observations) == 3
+    assert all(o.value["threshold"] == 0 for o in observations)
+    report = build_lens_review_report(package, observations)
+    assert report["flag_drivers"]["attributed_flag_count"] == 3
+    invalid_source = held[0].model_copy(update={"provenance": {"source_fingerprint": "other"}})
+    with pytest.raises(ValueError, match="approved source fingerprint"):
+        lens.observe(invalid_source, {}, package=package)
+    result = replay.run_stream(path, held, observations, tmp_path/"stream")
+    assert result["case_decisions_match"] and result["full_scores_and_lineage_match"]
+    assert result["source_events"] == result["runtime_observations"] == 14
+    assert result["source_checkpoint"]["duplicate_count"] == result["source_checkpoint"]["late_count"] == 1
+    assert result["source_checkpoint"]["status"] == "pending_schema_review"
+    assert result["synthetic_breaking_schema_unscored"]
+    assert result["runtime_llm_calls"] == 0 and result["external_actions"] is False
+
+
+def test_wrong_sql_fingerprint_fails_closed(modules, tmp_path):
+    source, *_ = modules
+    sql = tmp_path/"modified.sql"
+    sql.write_text("SELECT 1;")
+    with pytest.raises(ValueError, match="pinned source digest"):
+        source.load_completed_orders(tmp_path, sql)
+
+
+def test_exact_sample_and_dashboard_when_source_is_available(modules, tmp_path):
+    data, sql = os.environ.get("REFLEX_NORTHWIND_DATA"), os.environ.get("REFLEX_NORTHWIND_SQL")
+    if not data or not sql:
+        pytest.skip("set REFLEX_NORTHWIND_DATA and REFLEX_NORTHWIND_SQL to the pinned local extract")
+    source, _, _, _, example = modules
+    out = tmp_path/"report"
+    result = example.build(Path(data), Path(sql), out, stream=False)
+    assert result["orders"] == 830 and result["completed_orders"] == 809
+    assert result["abstained_missing_shipment"] == 21
+    assert [p["count"] for p in result["time_blocks"].values()] == [327,105,166,211]
+    assert result["selected_candidate"].endswith("baseline-pooled-v1")
+    assert result["threshold_days"] == 22 and result["calibration_flags"] == 8
+    assert result["held_back_flags"] == 3 and result["held_back_count"] == 211
+    html = (out/"review-dashboard.html").read_text()
+    assert 'name="viewport"' in html and 'id="method"' in html
+    assert "3 of 211" in html and "35 days" in html and "7 days" in html
+    assert "max(0, 35 − 7) = 28 extra days" in html
+    assert "No normalization or clustering is needed" in html
+    clone = tmp_path/"corrupted-extract"
+    shutil.copytree(Path(data), clone)
+    with (clone/"orders.csv").open("a") as f:
+        f.write("fake,line\n")
+    with pytest.raises(ValueError, match="differs from pinned SQL rows"):
+        source.load_completed_orders(clone, Path(sql))
