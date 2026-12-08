@@ -27,7 +27,13 @@ PACKAGE_FORMAT = "reflex.lens-package.v1"
 
 
 class LensBuilderCandidate(Protocol):
-    """A domain-neutral candidate operating on normalized feature rows."""
+    """A domain-neutral candidate operating on normalized feature rows.
+
+    A candidate may optionally expose `review_group(model, row) -> str` when
+    its frozen model assigns meaningful peer groups. That grouping is used
+    for calibration and replay diagnostics, never to change the cutoff.
+    Otherwise the source row's cohort is used.
+    """
 
     lens_id: str
     version: str
@@ -108,6 +114,7 @@ class FittedLensPackage:
                          "selection_loss": self.manifest["selection_loss"],
                          "calibration_rate": self.manifest["calibration_rate"],
                          "cohort": row.cohort,
+                         "review_group": _review_group(self.candidate, self.model, row),
                          "calibration_group_diagnostics": self.manifest.get(
                              "calibration_group_diagnostics", [])},
                 provenance={"package_format": PACKAGE_FORMAT,
@@ -193,7 +200,7 @@ def build_lens_package(
     calibration_alerts = sum(score > threshold for score in calibration_scores)
     calibration_groups: dict[str, dict[str, int]] = {}
     for row, score in zip(calibration_rows, calibration_scores, strict=True):
-        group = str(row.cohort or "all")
+        group = _review_group(selected, model, row)
         counts = calibration_groups.setdefault(group, {"row_count": 0, "alert_count": 0})
         counts["row_count"] += 1
         counts["alert_count"] += int(score > threshold)
@@ -241,6 +248,8 @@ def build_lens_package(
         "calibration_alert_count": calibration_alerts,
         "calibration_row_count": len(calibration_rows),
         "calibration_group_diagnostics": group_diagnostics,
+        "calibration_group_source": ("candidate_review_group" if callable(
+            getattr(selected, "review_group", None)) else "source_cohort"),
         "fit_row_count": len(fit_rows),
         "selection_row_count": len(selection_rows),
         "refit_row_count": len(final_rows),
@@ -350,6 +359,15 @@ def _rows_digest(rows: Sequence[EventWindowFeatures]) -> str:
         "cohort": row.cohort,
     } for row in rows]
     return hashlib.sha256(_canonical_json(records).encode()).hexdigest()
+
+
+def _review_group(candidate: LensBuilderCandidate, model: Any, row: EventWindowFeatures) -> str:
+    """Describe the fitted model's peer group, or the source cohort if ungrouped."""
+    assign = getattr(candidate, "review_group", None)
+    group = assign(model, row) if callable(assign) else (row.cohort or "all")
+    if not isinstance(group, str) or not group.strip():
+        raise ValueError("candidate review group must be a non-empty string")
+    return group
 
 
 def _feature_schema(names: tuple[str, ...], metadata: Sequence[Mapping[str, str]] | None,

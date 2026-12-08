@@ -49,6 +49,31 @@ activity instances, one offer, and 6,866 hours between its first and last
 feature events. This is a process-profile lead for manual review. The score
 does not say the application is fraudulent, erroneous, or otherwise bad.
 
+The score is the mean absolute residual across six features, each scaled by
+the fitted robust spread and measured against the assigned peer centre. Each
+feature's score contribution is its absolute normalized residual divided by
+six; the contributions sum to the actual score. The dashboard shows the
+assigned peer reference in native feature units, with the pooled median,
+scale, signed residual and source evidence available in a collapsed details
+section. Contributions explain the calculation, not the cause of a case.
+
+The updated run kept the original cutoff and all 165 held-out flags. All
+165 scores had complete additive explanations. Feature-level principal
+drivers (largest contribution, one driver per flag) were duration (83),
+offers created (45), repeated activities (26) and resources (11). Each
+driver has one highest-scoring flagged example.
+
+The pooled 2% calibration target did not imply uniform cluster rates.
+The fourth assigned cluster had 71 flags / 476 calibration cases (14.92%)
+and 88 flags / 530 held-back cases (16.60%), so the report explicitly warns
+about this concentration. Labels are fitted cluster identifiers, not
+business categories. Review the feature distribution before deciding on a
+different model or calibration policy. Offer count had zero median absolute
+deviation; the example explicitly uses a fixed domain scale of one offer,
+recorded for review (rather than silently defaulting to 1). This preserves
+the original score arithmetic; a different domain-scale choice would require
+a fresh replay and approval.
+
 ## Run
 
 The raw file is kept locally at `.reflex-bpi2017/raw/BPI Challenge 2017.xes.gz`
@@ -61,6 +86,10 @@ uv run python examples/reflex-builder/bpi2017/build.py \
 ```
 
 The run writes a verified `lens.json`, `case-scores.csv`, and `summary.json`.
+It also writes a shared `review-report.json` and an offline
+`review-dashboard.html` (open it in any browser). The common renderer
+uses the versioned feature meanings, group diagnostics, and exact
+score-contribution data, without knowing the BPI schema.
 `case-scores.csv` contains held-out case IDs, completion times, feature
 summaries, scores, cluster assignments, and source evidence IDs. Review the
 highest-scoring cases against their source process histories before assigning

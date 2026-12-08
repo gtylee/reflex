@@ -14,7 +14,9 @@ from reflex.core import build_lens_package, load_lens_package
 from reflex.core.models.events import Event
 from reflex.core.models.features import EventWindowFeatures
 from reflex.experiments.log_adapters import read_bpi2017
-from lens import CANDIDATES, FEATURES
+from reflex.review import build_lens_review_report
+from reflex.review_html import render_lens_review_html
+from lens import CANDIDATES, FEATURES, FEATURE_METADATA
 
 OUTCOME_ACTIVITIES = {"A_Cancelled", "A_Denied", "O_Accepted", "O_Cancelled", "O_Refused"}
 @dataclass
@@ -115,15 +117,20 @@ def build(source: Path, out: Path):
         fit_rows=fit_rows, selection_rows=selection_rows, calibration_rows=calibration_rows,
         candidates=CANDIDATES,
         goal="Review completed applications whose process profile differs from historical cases",
-        calibration_rate=0.02, source_fingerprint=hashlib.sha256(source.read_bytes()).hexdigest())
+        calibration_rate=0.02, source_fingerprint=hashlib.sha256(source.read_bytes()).hexdigest(),
+        feature_metadata=FEATURE_METADATA)
     out.mkdir(parents=True, exist_ok=True)
     package.save(out / "lens.json")
     # Restore through the public package loader to demonstrate that examples
     # supply candidate code and the reusable core handles package integrity.
     package = load_lens_package(out / "lens.json", CANDIDATES)
     observations = package.score(test_rows)
+    report = build_lens_review_report(package, observations)
+    (out / "review-report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    (out / "review-dashboard.html").write_text(render_lens_review_html(report), encoding="utf-8")
     fields = ["case_id", "completion_time", "score", "threshold", "is_anomaly", "cluster",
-              *FEATURES, "supporting_event_count", "evidence_ids"]
+              *FEATURES, *(f"contribution_{name}" for name in FEATURES),
+              "supporting_event_count", "evidence_ids"]
     with (out / "case-scores.csv").open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
@@ -134,6 +141,7 @@ def build(source: Path, out: Path):
                 "is_anomaly": value["is_anomaly"], "cluster": value["cluster"],
                 "event_count": row.event_count,
                 **row.feature_values,
+                **{f"contribution_{name}": value["feature_contributions"][name] for name in FEATURES},
                 "supporting_event_count": len(row.supporting_event_ids),
                 "evidence_ids": json.dumps(row.supporting_event_ids)})
     summary = {
@@ -149,6 +157,9 @@ def build(source: Path, out: Path):
         "candidate_selection": package.manifest["candidate_selection"],
         "threshold": package.threshold, "calibration_flags": package.manifest["calibration_alert_count"],
         "test_flags": sum(observation.value["is_anomaly"] for observation in observations),
+        "calibration_groups": report["calibration"]["groups"],
+        "test_groups": report["replay"]["groups"],
+        "flag_drivers": report["flag_drivers"],
         "outcome_activities_excluded": sorted(OUTCOME_ACTIVITIES),
         "label_status": "The source log contains outcomes but no independent anomaly labels; no precision/recall claim is made.",
         "top_cases": [{"case_id": row.subject, "completion_time": row.window_end.isoformat(),

@@ -19,6 +19,7 @@ from typing import Any
 
 from .core import build_lens_package, load_lens_package
 from .core.models.features import EventWindowFeatures
+from .review import build_lens_review_report
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -174,7 +175,8 @@ class DatasetBuilderSession:
         fp = hashlib.sha256(self.source.read_bytes()).hexdigest()
         self.package = build_lens_package(fit_rows=fit_rows, selection_rows=selection_rows,
             calibration_rows=calibration_rows, candidates=candidates, goal=goal,
-            calibration_rate=review_rate, source_fingerprint=fp)
+            calibration_rate=review_rate, source_fingerprint=fp,
+            feature_metadata=getattr(self.adapter, "FEATURE_METADATA", None))
         self.version += 1
         self.approved = False
         holdout_features = [p[0] for p in self.holdout_rows]
@@ -242,6 +244,7 @@ class DatasetBuilderSession:
             "examples": {"flagged": positives[0] if flags else None,
                          "unflagged": negatives[0] if negatives else None},
             "holdout_predictions": points,
+            "review_report": build_lens_review_report(self.package, observations),
             "evidence_warning": "Scores are review leads. No anomaly labels were supplied to the authoring workflow."}
         return self.report
 

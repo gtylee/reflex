@@ -100,9 +100,10 @@ def build_lens_review_report(package: FittedLensPackage,
             raise ValueError("report verdicts must belong to an included observation and exact lens package")
     cohorts: dict[str, dict[str, int]] = defaultdict(lambda: {"row_count": 0, "alert_count": 0})
     for item, is_flagged in marked:
-        group = str(item.quality.get("cohort", "all"))
+        group = str(item.quality.get("review_group", item.quality.get("cohort", "all")))
         cohorts[group]["row_count"] += 1
         cohorts[group]["alert_count"] += int(is_flagged)
+    breakdown, exemplars = _flag_drivers(package, flagged)
     return {
         "report_format": "reflex.lens-review.v1",
         "lens": {"lens_id": package.lens_id, "lens_version": package.version,
@@ -125,6 +126,7 @@ def build_lens_review_report(package: FittedLensPackage,
         "calibration": {"requested_pooled_rate": package.manifest["calibration_rate"],
                         "actual_alert_count": package.manifest["calibration_alert_count"],
                         "row_count": package.manifest["calibration_row_count"],
+                        "group_source": package.manifest.get("calibration_group_source", "source_cohort"),
                         "groups": package.manifest.get("calibration_group_diagnostics", [])},
         "replay": {"observation_count": len(observations),
                    "alert_count": len(flagged),
@@ -132,6 +134,8 @@ def build_lens_review_report(package: FittedLensPackage,
                    "groups": [{"group": group, **counts,
                                "observed_alert_rate": counts["alert_count"] / counts["row_count"]}
                               for group, counts in sorted(cohorts.items())]},
+        "flag_drivers": breakdown,
+        "flagged_examples_by_driver": exemplars,
         "flagged_examples": [_example(item) for item in flagged[:max_examples]],
         "unflagged_examples": [_example(item) for item in unflagged[:max_examples]],
         "reviewer_verdicts": [verdict.model_dump(mode="json") for verdict in verdicts],
@@ -140,8 +144,65 @@ def build_lens_review_report(package: FittedLensPackage,
     }
 
 
-def _example(observation: Observation) -> dict[str, Any]:
+def _exact_additive_contributions(observation: Observation, names: tuple[str, ...]) -> dict[str, float] | None:
+    """Only aggregate finite, nonnegative contributions which sum to the score.
+
+    Other explanation types (including non-additive model attributions) may
+    still appear on an individual observation, but are not treated as a
+    decomposition of the score across flags.
+    """
     value = observation.value if isinstance(observation.value, Mapping) else {}
+    contributions = value.get("feature_contributions")
+    score = value.get("score")
+    if (not isinstance(contributions, Mapping) or set(contributions) != set(names)
+            or not value.get("contribution_semantics")):
+        return None
+    if any(not isinstance(v, (int, float)) or isinstance(v, bool)
+           or not math.isfinite(v) or v < 0 for v in contributions.values()):
+        return None
+    if (not isinstance(score, (int, float)) or isinstance(score, bool)
+            or not math.isfinite(score) or score <= 0
+            or not math.isclose(math.fsum(contributions.values()), score, rel_tol=1e-9, abs_tol=1e-12)):
+        return None
+    return {name: float(contributions[name]) for name in names}
+
+
+def _flag_drivers(package: FittedLensPackage, flagged: Sequence[Observation]):
+    names = tuple(package.manifest["feature_schema"])
+    counts = dict.fromkeys(names, 0)
+    totals = dict.fromkeys(names, 0.0)
+    exemplars: dict[str, Observation] = {}
+    covered = 0
+    for observation in flagged:
+        contributions = _exact_additive_contributions(observation, names)
+        if contributions is None:
+            continue
+        covered += 1
+        principal = max(names, key=contributions.__getitem__)
+        counts[principal] += 1
+        for name, contribution in contributions.items():
+            totals[name] += contribution
+        old = exemplars.get(principal)
+        if old is None or observation.value["score"] > old.value["score"]:
+            exemplars[principal] = observation
+    total = sum(totals.values())
+    rows = [{"feature": name, "principal_flag_count": counts[name],
+             "total_score_contribution": totals[name],
+             "share_of_explained_flag_score": totals[name] / total if total else None}
+            for name in names]
+    rows.sort(key=lambda row: (-row["principal_flag_count"], -row["total_score_contribution"], row["feature"]))
+    return {"attributed_flag_count": covered, "unattributed_flag_count": len(flagged) - covered,
+            "semantics": ("Largest additive contribution defines the principal driver; ties use schema order. "
+                          "Only exact nonnegative score decompositions are aggregated. Not causal attribution."),
+            "features": rows}, [
+        {"principal_driver": name, **_example(exemplars[name])}
+        for name in (row["feature"] for row in rows) if name in exemplars
+    ]
+
+
+def _example(observation: Observation) -> dict[str, Any]:
+    raw_value = observation.model_dump(mode="json").get("value")
+    value = raw_value if isinstance(raw_value, Mapping) else {}
     contributions = value.get("feature_contributions", {})
     drivers = []
     if isinstance(contributions, Mapping):
@@ -157,6 +218,12 @@ def _example(observation: Observation) -> dict[str, Any]:
             "supporting_event_ids": list(observation.supporting_event_ids),
             "score": value.get("score"), "threshold": value.get("threshold"),
             "reason": value.get("reason"),
+            "group": observation.quality.get("review_group", observation.quality.get("cohort", "all")),
+            "feature_values": value.get("features"),
+            "reference_label": value.get("reference_label"),
+            "reference_values": value.get("feature_references"),
+            "reference_details": value.get("reference_details"),
+            "feature_residuals": value.get("feature_residuals"),
             "feature_contributions": drivers,
             "contribution_semantics": value.get("contribution_semantics")}
 
