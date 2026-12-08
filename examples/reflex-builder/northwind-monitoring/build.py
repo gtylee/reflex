@@ -15,6 +15,7 @@ from lens import CANDIDATES, FEATURE_METADATA, feature_row
 from source import load_completed_orders
 from review_context import review_context
 from replay import run_stream
+from dashboard import add_evidence_sections
 
 # Calendar boundaries declared before fitting; equal completion dates remain
 # together. Feature windows may start before a boundary because the observation
@@ -70,12 +71,15 @@ def build(data: Path, sql: Path, out: Path, *, stream=True):
         f"{source_receipt['unavailable_shipment_date_count']} orders with missing shipment dates abstained; no lateness inferred.",
         "No independent anomaly labels; counts are review workload, not precision/recall. No cause or SLA breach inferred."))
     report["source_mapping_receipt"] = source_receipt
-    _save(out/"review-report.json", report)
-    (out/"review-dashboard.html").write_text(render_lens_review_html(report, context=review_context(package, report)), encoding="utf-8")
     # Recompute calibration tie count and show actual review denominator.
     calibration_scores = package.score([feature_row(e) for e in calibration])
     ties = sum(obs.value["score"] == package.threshold for obs in calibration_scores)
     stream_summary = run_stream(out/"lens.json", held, observations, out/"stream") if stream else None
+    report["stream_replay"] = stream_summary
+    _save(out/"review-report.json", report)
+    html = render_lens_review_html(report, context=review_context(package, report))
+    (out/"review-dashboard.html").write_text(
+        add_evidence_sections(html, report, held, observations, stream_summary=stream_summary), encoding="utf-8")
     summary = {"source_fingerprint": source_receipt["source_fingerprint"],
         "orders": source_receipt["orders"], "completed_orders": len(events),
         "abstained_missing_shipment": source_receipt["unavailable_shipment_date_count"],

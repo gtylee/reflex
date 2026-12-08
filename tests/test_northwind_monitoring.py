@@ -21,7 +21,7 @@ EXAMPLE = Path(__file__).resolve().parents[1]/"examples/reflex-builder/northwind
 def modules(monkeypatch):
     # Examples are standalone scripts. Isolate their local module names so they
     # cannot alias an unrelated example's lens or loader in a shared test run.
-    names = ("source", "lens", "replay", "review_context", "build")
+    names = ("source", "lens", "replay", "review_context", "build", "dashboard")
     previous = {name: sys.modules.pop(name, None) for name in names}
     monkeypatch.syspath_prepend(str(EXAMPLE))
     try:
@@ -106,6 +106,14 @@ def test_reloaded_package_replays_through_actual_local_stream(modules, tmp_path)
     assert result["source_checkpoint"]["status"] == "pending_schema_review"
     assert result["synthetic_breaking_schema_unscored"]
     assert result["runtime_llm_calls"] == 0 and result["external_actions"] is False
+    stages = result["checkpoint_timeline"]
+    assert [row["new_unique_scored"] for row in stages] == [4, 6, 4, 0]
+    assert [row["cursor_line"] for row in stages] == [4, 11, 15, 15]
+    assert [row["cumulative_unique_scored"] for row in stages] == [4, 10, 14, 14]
+    assert sum(len(row["new_review_event_ids"]) for row in stages) == 3
+    assert stages[0]["incomplete_tail_bytes"] > 0
+    assert stages[1]["duplicates"] == stages[1]["late_arrivals"] == 1
+    assert stages[-1]["pending_review"] and stages[-1]["new_review_event_ids"] == []
 
 
 def test_wrong_sql_fingerprint_fails_closed(modules, tmp_path):
@@ -120,9 +128,9 @@ def test_exact_sample_and_dashboard_when_source_is_available(modules, tmp_path):
     data, sql = os.environ.get("REFLEX_NORTHWIND_DATA"), os.environ.get("REFLEX_NORTHWIND_SQL")
     if not data or not sql:
         pytest.skip("set REFLEX_NORTHWIND_DATA and REFLEX_NORTHWIND_SQL to the pinned local extract")
-    source, _, _, _, example = modules
+    source, _, _, _, example, _ = modules
     out = tmp_path/"report"
-    result = example.build(Path(data), Path(sql), out, stream=False)
+    result = example.build(Path(data), Path(sql), out, stream=True)
     assert result["orders"] == 830 and result["completed_orders"] == 809
     assert result["abstained_missing_shipment"] == 21
     assert [p["count"] for p in result["time_blocks"].values()] == [327,105,166,211]
@@ -134,6 +142,25 @@ def test_exact_sample_and_dashboard_when_source_is_available(modules, tmp_path):
     assert "3 of 211" in html and "35 days" in html and "7 days" in html
     assert "max(0, 35 − 7) = 28 extra days" in html
     assert "No normalization or clustering is needed" in html
+    assert 'id="ontology"' in html and 'id="bau"' in html
+    assert "Orders.ShipVia" in html and "FK_Orders_Shippers" in html
+    assert "2,155 / 2,155" in html
+    assert "1998-04-08 − 1998-03-04" in html
+    assert "order_details.csv#OrderID=10924,ProductID=10" in html
+    assert "not a live Northwind feed" in html
+    stages = result["stream_replay"]["checkpoint_timeline"]
+    assert [row["new_unique_scored"] for row in stages] == [70, 71, 70, 0]
+    assert [row["cursor_line"] for row in stages] == [70, 142, 212, 212]
+    assert "source structure changed at line 213" in html
+    assert "177,684 bytes" in html
+    assert all(order in html for order in ("Order 10924", "Order 10927", "Order 10970"))
+    assert [row["new_review_event_ids"] for row in stages] == [
+        [], ["northwind/order/10924/shipped", "northwind/order/10927/shipped"],
+        ["northwind/order/10970/shipped"], []]
+    report_only = tmp_path/"historical-only"
+    no_stream = example.build(Path(data), Path(sql), report_only, stream=False)
+    assert no_stream["stream_replay"] is None
+    assert "Not run in this build" in (report_only/"review-dashboard.html").read_text()
     clone = tmp_path/"corrupted-extract"
     shutil.copytree(Path(data), clone)
     with (clone/"orders.csv").open("a") as f:

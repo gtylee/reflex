@@ -31,6 +31,11 @@ through the actual bounded append-only JSONL adapter and topic listener.
 
 Open `review-dashboard.html` in a browser. It uses the shared mobile-friendly
 REFLEX review renderer, with an explicit domain-specific technical walkthrough.
+From the header, jump to **actual ontology** for all five foreign keys,
+measured cardinality and row lineage, or **BAU replay** to expand the recorded
+receipt at each release. These are static records of the actual local replay,
+not a live dashboard sending new events. The build-only option explicitly
+shows that no BAU execution was performed.
 The following local artifacts are written; they are not committed:
 
 - `source-receipt.json`: source digests, row counts, documented join evidence,
@@ -43,7 +48,9 @@ The following local artifacts are written; they are not committed:
   flagged examples, comparable unflagged order, exact additive contributions.
 - `summary.json`: compact actual fit/calibration/replay outcome.
 - `stream/`: demonstration approval, actual append-only source, SQLite cursors
-  and topic log, event ledger, runtime state, and `stream-report.json`.
+  and topic log, event ledger, runtime state, and `stream-report.json`. The latter includes the actual
+  per-release committed observation/review IDs, cursor/offsets, duplicate/late
+  counts, and pending review state.
 
 ## Meaning and temporal availability
 
@@ -120,7 +127,10 @@ Northwind has no independent anomaly labels or delivery outcomes; no TP/FP,
 precision/recall, or SLA claim follows. A real operator would verify the
 actual order and shipping history and record useful / not useful / needs context
 with a rationale, attached to the exact observation and approved lens version.
-No human verdict is simulated here.
+No human verdict is simulated here. The dashboard's actual mapping example
+shows Order 10924, ordered 4 March 1998, shipped 8 April 1998, 3 distinct
+detail lines, recorded shipper ID 2, and 35 calculated calendar days. It
+links each derived fact to the precise source row keys and source fingerprint.
 
 ## Held-back append-only replay
 
@@ -143,7 +153,11 @@ quarantines. Every stored observation's full score, review flag, package
 identity and parent evidence matched the frozen batch output, retaining exactly
 3 reviews and 211 observations. A separate synthetic incompatible schema probe
 at line 213 paused before that row, without scoring or advancing the cursor.
-There were **zero runtime model calls and zero external actions**.
+There were **zero runtime model calls and zero external actions**. The
+expandable BAU receipts show 70, 71, 70, and 0 new unique observations,
+with 0, 2, 1, and 0 new reviews, and cursor line numbers 70, 142, 212, and
+212 respectively. Those counts are read from the actual committed decisions,
+not a prewritten timeline.
 
 A real BAU source needs an independently approved source mapping and version,
 a trusted data owner, source freshness/correctness checks, review queue owner,

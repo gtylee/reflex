@@ -81,13 +81,28 @@ def run_stream(package_path: Path, events, observations, root: Path):
     # Pause a partial line, restart all handles, then append its newline.
     first_end = len(events)//3 + 1
     second_end = 2*len(events)//3 + 1
-    batches, polls = [], []
+    batches, polls, timeline = [], [], []
+    admitted_ids = set()
+
+    def record(stage, poll, *, complete_rows):
+        # Measure each stage from the committed broker and cursor receipts,
+        # rather than deriving review counts from the release plan.
+        decisions = broker.decisions(group)
+        new = [row for row in decisions if row["event_id"] not in admitted_ids]
+        admitted_ids.update(row["event_id"] for row in new)
+        assert len(new) == poll["processed"]
+        timeline.append({"stage": stage, "released_complete_rows": complete_rows,
+            "new_review_event_ids": [row["event_id"] for row in new if row["result"]["review"]],
+            "new_unique_scored": len(new), "cumulative_unique_scored": len(decisions),
+            "cumulative_reviews": sum(row["result"]["review"] for row in decisions),
+            "topic_offsets": broker.status(group)["offsets"], **poll})
     try:
         _append(source_path, events[1:first_end])
         _append(source_path, events[first_end:first_end+1], terminate=False)
         poll = pull(); polls.append(poll)
         assert poll["processed"] == first_end - 1 and poll["incomplete_tail_bytes"] > 0
         batches.append({"released_complete": first_end-1, "partial_pending": 1})
+        record("first_batch", poll, complete_rows=first_end-1)
         ledger.close(); state.close()
         broker = EventListener(broker_path)
         ledger, state, runtime = make_handles()
@@ -98,9 +113,11 @@ def run_stream(package_path: Path, events, observations, root: Path):
         poll = pull(); polls.append(poll)
         assert poll["duplicates"] == 1 and poll["late_arrivals"] == 1
         batches.append({"released_complete": len(second)+1, "includes_duplicate": 1, "includes_late": 1})
+        record("restart_and_second_batch", poll, complete_rows=len(second)+1)
         _append(source_path, events[second_end:])
         polls.append(pull())
         batches.append({"released_complete": len(events)-second_end})
+        record("final_batch", polls[-1], complete_rows=len(events)-second_end)
         # A final synthetic shape-breaking candidate must never score.
         incompatible = NativeEvent(event_id="synthetic-northwind-schema-probe", event_type=EVENT,
             event_time=events[-1].event_time, entity_ids=events[-1].entity_ids,
@@ -110,6 +127,7 @@ def run_stream(package_path: Path, events, observations, root: Path):
         _append(source_path, [incompatible])
         after = pull(); polls.append(after)
         assert after["cursor_line"] == before["line_number"] and after["pending_review"]
+        record("synthetic_schema_probe", after, complete_rows=1)
         runtime_observations = {observation.event_id: observation for observation in ledger.events()
                                 if isinstance(observation, ObservationEvent)}
         source_events = {event.event_id: event for event in ledger.events() if isinstance(event, NativeEvent)}
@@ -130,6 +148,8 @@ def run_stream(package_path: Path, events, observations, root: Path):
     summary = {"case_decisions_match": True, "full_scores_and_lineage_match": True,
         "source_events": len(events), "runtime_observations": len(runtime_observations),
         "review_flags": sum(actual.values()), "release_batches": batches, "polls": polls,
+        "checkpoint_timeline": timeline, "late_event_id": events[0].event_id,
+        "duplicate_event_id": events[1].event_id, "partial_event_id": events[first_end].event_id,
         "restart_after_first_batch": True, "runtime_llm_calls": 0, "external_actions": False,
         "source_checkpoint": {key: status[key] for key in ("line_number", "byte_offset", "processed_count",
             "duplicate_count", "late_count", "status", "pending_review")},
