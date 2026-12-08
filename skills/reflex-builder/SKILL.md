@@ -7,6 +7,12 @@ description: Build reviewable REFLEX lenses, Reactions, and bounded local event-
 
 Translate the user's goal into one decision a reviewer can make. Record what an observation represents, when the decision is made, the direction of interest, the unit and the review budget. If the goal is broad, propose one measurable interpretation and disclose it. If a requested outcome needs a field the source does not contain, clarify the gap before treating a proxy as the target.
 
+## Choose the cheapest adequate Lens
+
+Start with deterministic predicates, SQL filters, joins, counts, rates, elapsed times, rolling/seasonal statistics, and small keyed state. Prefer a single pass, bounded windows, incremental updates, and simple arithmetic over full-history scans, repeated model inference or unnecessary embeddings. A business rule can be a complete Lens; do not introduce ML merely to make the Lens more sophisticated.
+
+For each plausible candidate, describe expected per-event cost, state size/retention, required dependencies, fit/retrain cost and failure modes. Measure representative replay throughput and median/p95 scoring latency when feasible; distinguish one-time profiling/fitting from ongoing cost. Compare candidates on the same time-separated training/selection slices and review-budget metric. Prefer the least-cost candidate that meets the agreed quality and review-budget target; escalate from pooled statistics to peer/group models, lightweight ML, or more expensive ML only when the measured incremental benefit justifies the cost. Document a cheap fallback or abstention for unknown groups/missing data. Runtime scoring remains deterministic, with zero per-event LLM calls.
+
 ## Fit the comparison
 
 Inspect source records, timestamps, gaps, repeated IDs, missing fields, units and group sizes. Keep raw IDs for evidence. Write down the information available at scoring time. Store future outcomes and anomaly labels in the evaluator. For time-ordered data, split by time, keeping simultaneous observations together and feature windows on the correct side of the boundary. If only training data is available, reserve a later portion for calibration when feasible. Describe any remaining evaluation gap.
@@ -22,6 +28,12 @@ Where peers matter, cluster training profiles using features a new observation c
 Freeze the selected score, then apply it to a later calibration slice to set the cutoff. Record the comparator, ties, actual alert count, denominator and unit of the review budget. A point-level cutoff and an incident-level budget require different counting. Keep the evaluation slice out of design choices. When training support or calibration resolution is too small for the requested tail rate, report that limit.
 
 Score later observations with the frozen artifact. Link each flag to the source ID and show the observed value, expected value, peer group, score, threshold and plain-language reason. Group related flags for review using a stated rule, such as consecutive misses in the same direction on one series. Preserve individual evidence and count both flags and cases. Show a comparable unflagged observation. If labels are available, open them after predictions are saved and state the matching unit and denominator.
+
+## Describe Lens semantics as a reviewable contract
+
+Before approval, write a plain-language semantic specification and persist it beside the versioned fitted Lens. It must describe the actual executable logic rather than simply giving the model name or saying it detects anomalies. Include the goal, source and observation grain, score-time inputs and evidence, exact transformations/units/window boundaries, expected behaviour and comparator, direction and meaning of the score, calibrated cutoff and ties, missing-data/fallback behaviour, output observation fields and review interpretation, assumptions/limitations, and cost/state requirements. Link the description to the feature schema, candidate version, model/threshold artifact and replay evidence; update it whenever semantics change.
+
+For ML Lenses additionally explain what the model learns, the training/calibration slices, features and preprocessing, fitting objective, model family and material settings, score calculation and units, what contributes to a flag, whether the output is a probability or an uncalibrated anomaly score, how the selected cutoff relates to the review budget, out-of-distribution and drift behaviour, retraining policy, and the cheap baseline it beat. Provide one flagged and one comparable unflagged example showing concrete inputs, intermediate expected values or feature contributions, score, cutoff and reason. Do not imply that a reconstruction or distance score is a causal explanation or probability. See [Lens semantics and cost examples](references/lens-semantics.md) for concise rule/statistical/ML examples.
 
 ## Deliver a usable Reaction
 
