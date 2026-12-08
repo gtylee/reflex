@@ -133,3 +133,60 @@ def test_bau_window_grain_does_not_tell_people_there_are_open_cases():
         "runtime_model_calls": 0, "external_actions": False, "limitations": "Not a live connection."}})
     assert "Scored market hours" in html and "Open cases" not in html
     assert "not a live service" in html and "Runtime LLM calls: 0" in html
+
+
+def test_compact_summary_reports_actual_workload_and_collapses_evidence():
+    from reflex.review_html import ReviewSummary
+    data = report()
+    data["workload_summary"] = {"eligible": 2, "point_flags": 1, "incident_count": 1,
+                                "queued": 1, "abstained": 7,
+                                "abstained_label": "missing across the full source"}
+    data["ontology"] = {"source": "Measured source", "facts": [], "mappings": [], "derived_features": [],
+                        "limitations": "No inferred labels"}
+    data["candidate_diagnostics"] = {"summary": "Retained approved rule", "rows": []}
+    data["feature_ablation"] = {"summary": "Diagnostic only", "rows": [{"label": "Shorter schema",
+                                "selection_proxy": .123456789, "heldback_reviews": 1}]}
+    summary = ReviewSummary(purpose="Find completed periods to review.", finding="One crossed the rule.",
+                            normal="Same release only.", example="Eight of ten compared with four of ten.",
+                            action="Check the source records.", limit="Not proof of an error.")
+    ctx = context(review_intent="rule_review", reference_kind="same_capture", quick_summary=summary)
+    html = render_lens_review_html(data, context=ctx)
+    first = html.split('<header class="quick-review">', 1)[1].split('</header>', 1)[0]
+    assert "1 of 2" in first and "review incidents" in first and "in the review queue" in first
+    assert "missing across the full source" in first
+    assert "Eight of ten compared with four of ten" in first
+    assert "suppressed by policy" not in first
+    assert 'id="ontology-panel"' in html and 'id="method-panel"' in html and 'id="audit-panel"' in html
+    assert "What if we remove overlapping measurements?" in html
+    assert "0.12346" in html and "0.123456789" in html  # rounded display and exact audit
+    assert "Measured source" not in visible(html)
+    assert "Measured source" in html
+    with pytest.raises(ValueError, match="100 business words"):
+        ReviewSummary(purpose="word " * 101, finding="Found", normal="Normal", action="Check", limit="Limit")
+    with pytest.raises(ValueError, match="point_flags cannot exceed"):
+        render_lens_review_html({**data, "workload_summary": {"eligible": 2, "point_flags": 3}}, context=ctx)
+
+
+def test_score_only_feature_never_becomes_observed_zero_business_claim():
+    from reflex.review_html import ReviewSummary
+    data = report()
+    data["feature_metadata"][0]["unit"] = "robust scales"
+    flagged = data["flagged_examples_by_driver"][0]
+    flagged["feature_values"] = {"share": 2.8, "observed_bp": 438.3}
+    flagged["reference_values"] = {"share": 0, "observed_bp": 62.3}
+    score = FeaturePresentation("High volatility", "Inspect prices.", label="EWMA score",
+                                display_unit="robust scales", comparison_kind="score_only")
+    base = context(reference_kind="historical", features={"share": score},
+                   review_intent="regime_review", quick_summary=ReviewSummary(
+                       purpose="Review a sustained change.", finding="One episode was marked.", normal="Recent prices.",
+                       example="Peak variability 438.3 bp against 62.3 bp.", action="Inspect the minute prices.",
+                       limit="Not proof of a market cause."))
+    html = render_lens_review_html(data, context=base)
+    assert "2.8 robust scales" not in visible(html) and "0 robust scales" not in visible(html)
+    assert "internal score" in visible(html)
+    mapped = replace(score, comparison_feature="observed_bp")
+    ctx = replace(base, features={"share": mapped, "observed_bp": FeaturePresentation(
+        "Price variability", "Inspect prices", label="Price variability", display_unit="bp")})
+    html = render_lens_review_html(data, context=ctx)
+    assert "438.3 bp" in visible(html) and "62.3 bp" in visible(html)
+    assert "2.8 robust scales" not in visible(html)

@@ -13,7 +13,7 @@ from reflex.review_html import render_lens_review_html
 
 from lens import CANDIDATES, FEATURE_METADATA, feature_row
 from source import load_completed_orders
-from review_context import review_context
+from review_context import review_context, workload_summary
 from replay import run_stream
 from dashboard import add_evidence_sections
 from candidate_audit import compare_typical_times
@@ -85,6 +85,7 @@ def build(data: Path, sql: Path, out: Path, *, stream=True):
     ties = sum(obs.value["score"] == package.threshold for obs in calibration_scores)
     stream_summary = run_stream(out/"lens.json", held, observations, out/"stream") if stream else None
     report["stream_replay"] = stream_summary
+    report["workload_summary"] = workload_summary(report)
     _save(out/"review-report.json", report)
     html = render_lens_review_html(report, context=review_context(package, report))
     (out/"review-dashboard.html").write_text(

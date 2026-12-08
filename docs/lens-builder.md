@@ -156,13 +156,40 @@ Optional fields make the claims explicit:
   `group_labels` maps raw group identifiers to domain-approved display names;
   the precise identifier remains in audit details.
 
+For a 30-second first screen, supply a compact `ReviewSummary` on
+`ReviewDisplayContext.quick_summary`: `purpose`, `finding`, `normal`,
+`action`, `limit` and optionally an `example` in recorded business units.
+The business question and summary together must fit within 100 words (aim
+75). The compact layout places method, ontology, BAU playback and exact
+audit behind separate navigable disclosures. Full technical evidence is
+retained below the opening. Test 320px and 390px widths with details open
+and closed, and verify with an actual lay reader before claiming human
+readiness.
+
+`FeaturePresentation.comparison_kind` distinguishes native measures from
+`score_only` or unavailable comparisons. A score driver can name a
+different explicit `comparison_feature` with actual native-unit observed
+and reference values in the evidence. This permits meaningful display
+without presenting a robust score versus zero as if it were a real measured
+zero. Leave such references unavailable if not recorded.
+
 When applicable, attach optional report evidence rather than styling raw
 implementation output as a human answer:
+
+- `workload_summary`: required measured `eligible` when supplied; optional
+  `point_flags` (bounded by eligible points), `abstained`, `incident_count`,
+  `queued` and `suppressed`, plus human unit/label strings
+  (`eligible_unit`, `incident_unit`, `abstained_label`, `queued_label`,
+  `suppressed_label`). Never infer incident or queue counts from point flags;
+  omit unavailable counters and identify scope when abstentions are source-wide
+  rather than held-back. A default older report only shows its point-review
+  denominator and flags.
 
 - `candidate_diagnostics`: `summary` and `rows` containing `label` and
   optional `selection_proxy`, `calibration_reviews`, `heldback_reviews`,
   `overlap_with_approved`, `fit_seconds`, `score_ms_per_case`, `note`.
   The renderer separates these diagnostics from the approved candidate.
+  Optional `feature_ablation` has the same shape but a separate heading.
   Explain when metrics or costs are not directly comparable.
 - `temporal_contract`: `summary`, `fields` (list of `{label, value}`
   objects), and `limitations`. Show the actual clock, availability,

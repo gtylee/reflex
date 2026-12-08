@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping
 
-from .review_presentation import ReviewDisplayContext, _text, _count, _label, _display
+from .review_presentation import ReviewDisplayContext, _text, _count, _label, _display, _comparison_feature
 
 
 def _bar_rows(rows: list[tuple[str, int, str]], *, label: str) -> str:
@@ -16,22 +16,26 @@ def _bar_rows(rows: list[tuple[str, int, str]], *, label: str) -> str:
         for name, count, detail in rows) + "</ul>"
 
 
-def _audit(item: Mapping[str, Any], *, fixed_label: str) -> str:
+def _audit(item: Mapping[str, Any], *, fixed_label: str, section_id: str = "") -> str:
     # Keep full precision, evidence IDs and exact source metadata. Raw machine
     # keys stay in the optional audit layer, not the lay review.
     payload = json.dumps(dict(item), indent=2, ensure_ascii=False, default=str)
-    return (f'<details class="audit"><summary>{_text(fixed_label)}</summary>'
+    wrapper = (f'class="section-disclosure" id="{_text(section_id)}"' if section_id else 'class="audit"')
+    return (f'<details {wrapper}><summary>{_text(fixed_label)}</summary>'
             f'<pre>{_text(payload)}</pre></details>')
 
 
 def _comparison(name: str, item: Mapping[str, Any], metadata: Mapping[str, Any],
                 context: ReviewDisplayContext) -> str:
-    observed = (item.get("feature_values") or {}).get(name)
-    reference = (item.get("reference_values") or {}).get(name)
+    measure = _comparison_feature(name, context)
+    if measure is None:
+        return "<p>This uses an internal score, not a measured business quantity. See the method or audit.</p>"
+    observed = (item.get("feature_values") or {}).get(measure)
+    reference = (item.get("reference_values") or {}).get(measure)
     reference_label = "Typical reference" if context.reference_kind == "historical" else "Recorded comparison"
     return (f'<div class="comparison"><div><span>This {_text(context.item_singular)}</span>'
-            f'<strong>{_display(name, observed, metadata, context)}</strong></div>'
-            f'<div><span>{_text(reference_label)}</span><strong>{_display(name, reference, metadata, context)}</strong></div></div>')
+            f'<strong>{_display(measure, observed, metadata, context)}</strong></div>'
+            f'<div><span>{_text(reference_label)}</span><strong>{_display(measure, reference, metadata, context)}</strong></div></div>')
 
 
 def _exemplar(item: Mapping[str, Any], name: str, count: int, *,
@@ -42,15 +46,19 @@ def _exemplar(item: Mapping[str, Any], name: str, count: int, *,
     investigation = feature.investigation if feature else context.reviewer_action
     # Some candidate explanations have no native-unit value/reference. State
     # that gap, never reconstruct or imply observations that were not saved.
-    observation = (item.get("feature_values") or {}).get(name)
-    reference = (item.get("reference_values") or {}).get(name)
+    measure = _comparison_feature(name, context)
+    observation = (item.get("feature_values") or {}).get(measure)
+    reference = (item.get("reference_values") or {}).get(measure)
     missing_reference = ("No fitted historical reference exists for this example."
                          if context.reference_kind == "same_capture" else
                          "No like-for-like reference is recorded for this finding.")
-    comparison = (_comparison(name, item, metadata, context)
-                  if context.reference_kind != "none" and observation is not None and reference is not None else
-                  (_observed_values(item, metadata, context, max_features=1, preferred=name)
-                   + f"<p>{missing_reference}</p>"))
+    if measure is None:
+        comparison = "<p>This finding uses an internal score; inspect the recorded evidence and method.</p>"
+    elif context.reference_kind != "none" and observation is not None and reference is not None:
+        comparison = _comparison(name, item, metadata, context)
+    else:
+        comparison = (_observed_values(item, metadata, context, max_features=1, preferred=measure)
+                      + f"<p>{missing_reference}</p>")
     return (f'<article class="case"><p class="eyebrow">{_count(count)} flagged primarily for this reason</p>'
             f'<h3>{_text(title)}</h3>{comparison}'
             f'<p><b>What to check:</b> {_text(investigation)}</p>'
@@ -60,8 +68,9 @@ def _exemplar(item: Mapping[str, Any], name: str, count: int, *,
 def _observed_values(item, metadata, context, *, max_features=3, preferred=None):
     """Show only measured values, without implying an unrecorded comparator."""
     values = item.get("feature_values") or {}
-    names = [name for name in metadata if name in values]
-    if preferred in values:
+    names = [name for name in metadata if name in values
+             and _comparison_feature(name, context) == name]
+    if preferred in values and _comparison_feature(preferred, context) == preferred:
         names = [preferred] + [name for name in names if name != preferred]
     if not names:
         return "<p>No native-unit values are recorded in the saved example.</p>"
@@ -119,10 +128,11 @@ def _normal_example(report: Mapping[str, Any], exemplars: list[Mapping[str, Any]
         driver = matching_flags[0]["principal_driver"]
         values = item.get("feature_values") or {}
         references = item.get("reference_values") or {}
-        if driver not in values or driver not in references:
+        measure = _comparison_feature(driver, context)
+        if measure is None or measure not in values or measure not in references:
             continue
         return (f'<p>This unflagged {_text(context.item_singular)} was compared with the same historical group'
-                f' as one of the review examples above. <b>{_text(_label(driver, metadata, context))}:</b></p>'
+                f' as one of the review examples above. <b>{_text(_label(measure, metadata, context))}:</b></p>'
                 f'{_comparison(driver, item, metadata, context)}'
                 f'<p>The combined pattern did not meet the review cutoff. That is not proof that everything was fine.</p>'
                 f'{_audit(item, fixed_label="Exact values, technical score and source evidence")}')
@@ -132,7 +142,7 @@ def _normal_example(report: Mapping[str, Any], exemplars: list[Mapping[str, Any]
                 continue
             values = item.get("feature_values") or {}
             references = item.get("reference_values") or {}
-            name = next((key for key in metadata if key in values and key in references
+            name = next((key for key in metadata if _comparison_feature(key, context) == key and key in values and key in references
                          and key in (flag.get("feature_values") or {})), None)
             if name is not None:
                 return (f'<p>This unflagged {_text(context.item_singular)} shares the recorded comparison group '
@@ -147,3 +157,12 @@ def _normal_example(report: Mapping[str, Any], exemplars: list[Mapping[str, Any]
             f'{_audit(item, fixed_label="Unflagged example and source evidence")}')
 
 
+
+
+def disclose(content: str, title: str, identifier: str = "") -> str:
+    """Keep detailed evidence in an accessible, independently expandable section."""
+    if not content:
+        return ""
+    attr = f' id="{_text(identifier)}"' if identifier else ""
+    return (f'<details class="section-disclosure"{attr}><summary>{_text(title)}</summary>'
+            f'{content}</details>')

@@ -4,6 +4,7 @@ This is a static, expandable replay record, not a streaming client. It renders
 only existing source facts and runtime receipts without rerunning the lens.
 """
 from html import escape
+from reflex.review_cards import disclose
 
 
 def text(value):
@@ -263,8 +264,14 @@ def add_evidence_sections(html, report, held, observations, *, stream_summary):
                '<a href="#ontology">What the data means ↓</a> · '
                '<a href="#candidate-choices">Compare methods ↓</a> · '
                '<a href="#bau">See ongoing review ↓</a></p>')
+    panel_marker = '<details class="section-disclosure" id="method-panel">'
+    insertion = panel_marker if panel_marker in html else marker
     return (html.replace("</style>", STYLE + "</style>", 1)
-        .replace("</header>", anchors + "</header>" + _review_queue(held, observations), 1)
-        .replace(marker, _mapping(report["source_mapping_receipt"], held, observations)
-                 + _candidate_choices(report["candidate_audit"])
-                 + _replay(stream_summary, held) + marker, 1))
+        .replace("</header>", "</header>" + anchors + _review_queue(held, observations), 1)
+        .replace(insertion,
+                 disclose(_mapping(report["source_mapping_receipt"], held, observations),
+                          "What the data means (ontology)", "ontology-panel")
+                 + disclose(_candidate_choices(report["candidate_audit"]),
+                            "Compare six approaches", "candidate-panel")
+                 + disclose(_replay(stream_summary, held), "See recorded ongoing review", "bau-panel")
+                 + insertion, 1))

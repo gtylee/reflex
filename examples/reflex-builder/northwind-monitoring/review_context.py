@@ -1,6 +1,16 @@
 """Human-first Northwind wording for the shared review renderer."""
-from reflex.review_html import FeaturePresentation, ReviewDisplayContext
+from reflex.review_html import FeaturePresentation, ReviewDisplayContext, ReviewSummary
 from reflex.review_technical import TechnicalReviewContext
+
+
+def workload_summary(report):
+    replay = report["replay"]
+    source = report["source_mapping_receipt"]
+    return {"eligible": replay["observation_count"], "eligible_unit": "held-back orders",
+            "point_flags": replay["alert_count"], "queued": replay["alert_count"],
+            "queued_label": "orders to review",
+            "abstained": source["unavailable_shipment_date_count"],
+            "abstained_label": "unassessed (all source orders)"}
 
 
 def review_context(package, report):
@@ -24,10 +34,28 @@ def review_context(package, report):
         if score != max(0., observed-reference) or not score > row["threshold"]:
             raise ValueError("flagged example does not reconcile to the recorded one-sided score")
         example = f" Worked example: {row['subject']}, max(0, {observed:g} − {reference:g}) = {score:g} extra days, greater than cutoff {row['threshold']:g}."
+    flagged = sorted(report["flagged_examples"], key=lambda row: -row["score"])
+    elapsed = [row["feature_values"]["days_to_ship"] for row in flagged[:3]]
+    actual_example = ("The marked orders took " + ", ".join(f"{days:g}" for days in elapsed) + " days."
+                      if elapsed else "No held-back order crossed the cutoff.")
+    usual_text = (f"Usual shipping time was {usual:g} days; review only if over {usual+package.threshold:g} days."
+                  if not peer_selected else "Compare each order with the recorded reference for similar shipments.")
+    audit_rows = report.get("candidate_audit", {}).get("results", [])
+    losses = [row["median_absolute_error_days"] for row in audit_rows]
+    finding_text = (f"All {len(losses)} comparisons had a typical estimation error of {losses[0]:g} days; retain the simpler one."
+                    if len(losses) >= 2 and len(set(losses)) == 1 and not peer_selected else
+                    "Earlier completed orders provide the selected review reference.")
     return ReviewDisplayContext(
         title="Which completed orders took unusually long to ship?",
         purpose="Once a shipment is recorded, identify orders worth investigating because they took unusually long to ship. This does not predict when an open order will ship.",
         item_singular="order", item_plural="orders",
+        quick_summary=ReviewSummary(
+            purpose="Find completed orders that took unusually long to ship.",
+            finding=finding_text,
+            normal=usual_text, example=actual_example,
+            action="Check shipment dates and shipping records; record any explanation.",
+            limit="Teaching data. A review is not proof of a mistake or missed delivery promise.",
+        ),
         normal_explanation=f"REFLEX compares each completed order with {comparison} Typical values are comparisons, not delivery promises.",
         reviewer_action="Check the order date, shipment date and shipping records first. Ask whether there is a legitimate explanation. Record your judgement; no automatic action is taken.",
         caveat="Microsoft Northwind is a historical teaching sample, not real commerce. These scores suggest where to look, not proof of a mistake, missed delivery promise or carrier responsibility. Missing shipment dates are not scored.",

@@ -20,12 +20,42 @@ class FeaturePresentation:
     display_unit: str = ""
     units_per_display_unit: float = 1.0
     decimals: int = 1
+    # Score-only/latent dimensions are not domain observations. A driver can
+    # explicitly point to a separately recorded domain measure for display.
+    comparison_kind: str = "native"
+    comparison_feature: str | None = None
 
     def __post_init__(self):
         if not math.isfinite(self.units_per_display_unit) or self.units_per_display_unit <= 0:
             raise ValueError("display conversion must be positive and finite")
         if not 0 <= self.decimals <= 6:
             raise ValueError("display decimals must be between 0 and 6")
+        if self.comparison_kind not in {"native", "score_only", "none"}:
+            raise ValueError("comparison_kind must be native, score_only, or none")
+
+
+@dataclass(frozen=True)
+class ReviewSummary:
+    """Application-authored 30-second answer; numbers must be from the saved evidence."""
+
+    purpose: str
+    finding: str
+    normal: str
+    action: str
+    limit: str
+    example: str = ""
+
+    @property
+    def word_count(self) -> int:
+        return len(" ".join((self.purpose, self.finding, self.normal, self.example,
+                             self.action, self.limit)).split())
+
+    def __post_init__(self):
+        for value in (self.purpose, self.finding, self.normal, self.action, self.limit):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("quick summary must answer purpose, finding, normal, action and limitation")
+        if not isinstance(self.example, str) or self.word_count > 100:
+            raise ValueError("quick summary must use at most 100 business words")
 
 
 @dataclass(frozen=True)
@@ -47,12 +77,18 @@ class ReviewDisplayContext:
     reference_kind: str = "historical"
     material_finding: str = ""
     group_labels: Mapping[str, str] = field(default_factory=dict)
+    quick_summary: ReviewSummary | None = None
 
     def __post_init__(self):
         if self.review_intent not in {"anomaly_review", "forecast_error_review", "regime_review", "rule_review"}:
             raise ValueError("review_intent must describe a completed review, not an unissued forecast")
         if self.reference_kind not in {"historical", "same_capture", "none"}:
             raise ValueError("reference_kind must be historical, same_capture, or none")
+        if self.quick_summary is not None and (
+            not isinstance(self.quick_summary, ReviewSummary)
+            or self.quick_summary.word_count + len(self.title.split()) > 100
+        ):
+            raise ValueError("quick summary and business question must fit within 100 words")
 
 
 def _text(value: Any) -> str:
@@ -93,3 +129,19 @@ def _group_name(group: str, order: Mapping[str, int], context: ReviewDisplayCont
         f"Comparison group {order[group]}" if group in order else "Comparison group")
 
 
+
+
+def _comparison_feature(name: str, context: ReviewDisplayContext) -> str | None:
+    """Resolve an explicitly declared domain measure instead of a score-only dimension."""
+    source = context.features.get(name)
+    target_name = source.comparison_feature if source and source.comparison_feature else name
+    target = context.features.get(target_name)
+    if target and target.comparison_kind != "native":
+        return None
+    if source and source.comparison_feature is not None:
+        # Mapping to an unknown feature is not domain evidence. The caller
+        # must supply its display contract explicitly.
+        return target_name if target is not None else None
+    if source and source.comparison_kind != "native":
+        return None
+    return target_name

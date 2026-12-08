@@ -237,9 +237,18 @@ def _group_concentration(report: Mapping[str, Any]) -> str:
             'Review the group’s cases before changing the model or cutoff.</p></div>')
 
 
-def render_candidate_diagnostics(report: Mapping[str, Any]) -> str:
+def _display_diagnostic(value: Any) -> str:
+    if isinstance(value, float) and math.isfinite(value):
+        return format(value, ".5g")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return f"{value:,}"
+    return _text(value)
+
+
+def render_candidate_diagnostics(report: Mapping[str, Any], *, key: str = "candidate_diagnostics",
+                                 heading: str = "Other approaches we compared") -> str:
     """Optional staged alternatives, kept separate from the approved winner."""
-    diagnostics = report.get("candidate_diagnostics")
+    diagnostics = report.get(key)
     if not diagnostics:
         return ""
     columns = (
@@ -253,12 +262,12 @@ def render_candidate_diagnostics(report: Mapping[str, Any]) -> str:
     rows = []
     for row in diagnostics.get("rows", []):
         stats = "".join(
-            f'<li><span>{_text(label)}</span><strong>{_text(row[key])}</strong></li>'
+            f'<li><span>{_text(label)}</span><strong>{_display_diagnostic(row[key])}</strong></li>'
             for key, label in columns if key in row and row[key] is not None)
         note = f'<p>{_text(row["note"])}</p>' if row.get("note") else ""
         rows.append(f'<div class="tech-step"><h4>{_text(row["label"])}</h4>'
                     f'<ul class="observed-values">{stats}</ul>{note}</div>')
-    return ('<div class="candidate-diagnostics"><h3>Other approaches we compared</h3>'
+    return (f'<div class="candidate-diagnostics"><h3>{_text(heading)}</h3>'
             f'<p>{_text(diagnostics.get("summary"))}</p>'
             '<p class="note">These are separately recorded diagnostics, not automatic changes to the approved model.</p>'
             + "".join(rows) + "</div>")
@@ -278,7 +287,10 @@ def render_technical_walkthrough(report: Mapping[str, Any], context: TechnicalRe
         '<h2>How REFLEX actually works</h2>'
         + _narrative("1. What goes into the lens", context.source_explanation, _features(report))
         + _narrative(split_heading, context.split_explanation, _splits(report))
-        + _narrative(candidate_heading, context.candidate_comparison, _candidates(report, context) + render_candidate_diagnostics(report))
+        + _narrative(candidate_heading, context.candidate_comparison, _candidates(report, context)
+                     + render_candidate_diagnostics(report)
+                     + render_candidate_diagnostics(report, key="feature_ablation",
+                                                    heading="What if we remove overlapping measurements?"))
         + _narrative("4. Compare to ordinary peer patterns", context.grouping_explanation)
         + _narrative("5. Put different features on a common scale", context.scaling_explanation,
                      _zero_scales(report, context))

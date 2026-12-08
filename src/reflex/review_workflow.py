@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from html import escape
 from typing import Any, Mapping
+from .review_cards import disclose
 
 
 def _text(value: Any) -> str:
@@ -123,18 +124,21 @@ def _optional_evidence(data: Mapping[str, Any], title: str, identifier: str, row
 
 
 
-def render_workflow(report: Mapping[str, Any]) -> str:
+def render_workflow(report: Mapping[str, Any], *, compact: bool = False) -> str:
     out = []
     if report.get("ontology"):
-        out.append(_ontology(report["ontology"]))
+        item = _ontology(report["ontology"])
+        out.append(disclose(item, "What the data means (ontology)", "ontology-panel") if compact else item)
     if report.get("temporal_contract"):
-        out.append(_optional_evidence(report["temporal_contract"], "When was the information available?",
-                                      "temporal-contract", "fields"))
+        item = _optional_evidence(report["temporal_contract"], "When was the information available?",
+                                  "temporal-contract", "fields")
+        out.append(disclose(item, "Timing and available information", "temporal-panel") if compact else item)
     if report.get("incident_summary"):
         out.append(_optional_evidence(report["incident_summary"], "From repeated flags to review workload",
                                       "incident-summary", "metrics"))
     if report.get("bau"):
-        out.append(_bau(report["bau"]))
+        item = _bau(report["bau"])
+        out.append(disclose(item, "See recorded ongoing review", "bau-panel") if compact else item)
     return "".join(out)
 
 
