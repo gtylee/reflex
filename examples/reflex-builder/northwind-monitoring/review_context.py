@@ -6,11 +6,11 @@ from reflex.review_technical import TechnicalReviewContext
 def workload_summary(report):
     replay = report["replay"]
     source = report["source_mapping_receipt"]
-    return {"eligible": replay["observation_count"], "eligible_unit": "held-back orders",
+    return {"eligible": replay["observation_count"], "eligible_unit": "later completed orders",
             "point_flags": replay["alert_count"], "queued": replay["alert_count"],
             "queued_label": "orders to review",
             "abstained": source["unavailable_shipment_date_count"],
-            "abstained_label": "unassessed (all source orders)"}
+            "abstained_label": "source orders missing shipment date"}
 
 
 def review_context(package, report):
@@ -36,8 +36,11 @@ def review_context(package, report):
         example = f" Worked example: {row['subject']}, max(0, {observed:g} − {reference:g}) = {score:g} extra days, greater than cutoff {row['threshold']:g}."
     flagged = sorted(report["flagged_examples"], key=lambda row: -row["score"])
     elapsed = [row["feature_values"]["days_to_ship"] for row in flagged[:3]]
-    actual_example = ("The marked orders took " + ", ".join(f"{days:g}" for days in elapsed) + " days."
-                      if elapsed else "No held-back order crossed the cutoff.")
+    durations = [f"{days:g}" for days in elapsed]
+    shown = (", ".join(durations[:-1]) + " and " + durations[-1]
+             if len(durations) > 1 else (durations[0] if durations else ""))
+    actual_example = (f"The marked orders took {shown} days."
+                      if elapsed else "No later completed order crossed the cutoff.")
     usual_text = (f"Usual shipping time was {usual:g} days; review only if over {usual+package.threshold:g} days."
                   if not peer_selected else "Compare each order with the recorded reference for similar shipments.")
     audit_rows = report.get("candidate_audit", {}).get("results", [])
