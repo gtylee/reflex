@@ -111,14 +111,21 @@ def test_final_report_temporal_scope_and_two_distinct_questions(modules):
     # Exact small recorded diagnostic payload (not a claim about real market outcomes).
     comparison=[
         {"candidate":version,"selection_rate_drift":.01,"threshold":2.,"calibration_flags":2,
-         "calibration_rows":100,"heldback_flags":0,"incidents":0,"sustained_incidents":0,
+         "calibration_rows":100,"heldback_rows":575,"heldback_flags":0,"incidents":0,"sustained_incidents":0,
          "recovered_incidents":0,"censored_incidents":0,"build_ms":1.,"package_score_us_per_hour":2.,"episodes":[]}
         for version in (c.version for c in shock.CANDIDATES)]
     report={"shock_comparison":comparison,"shock_chart":None,"bau":{}}
     demo.enrich(report)
     assert "current hour excluded" in str(report["temporal_contract"])
     assert report["incident_summary"]["metrics"][0]["value"]==0
-    assert demo._display(report).review_intent=="regime_review"
+    assert report["workload_summary"]["eligible"]==575
+    assert report["workload_summary"]["point_flags"]==0
+    context=demo._display(report)
+    assert context.review_intent=="regime_review"
+    assert context.quick_summary.word_count+len(context.title.split())<=100
+    assert context.features[shock.EWMA].comparison_feature==shock.OBSERVED
+    assert context.features[shock.EWMA].comparison_kind=="score_only"
+    assert context.features[shock.OBSERVED].display_unit=="bp"
     assert "No independent labels" in demo._extension(report)
     revision={"context_flags":15,"signature_flags":14,"signature_only":0}
     candidate_metrics=[{"candidate":name,"selection_unpenalized_log_mae":.1,"selection_penalized_log_mae":.1,
@@ -129,6 +136,31 @@ def test_final_report_temporal_scope_and_two_distinct_questions(modules):
     assert "0 additional flags" in section
     assert "untouched later period" in section
     assert "not a detector of sustained economic regimes" in section
+    assert '<details><summary>Separate experiment: completed forecast errors</summary>' in section
+
+
+def test_episode_chart_precedes_collapsed_methods_and_uses_domain_values(modules):
+    _,shock,demo=modules
+    episode={"series":"BTC/USDT (UTC)","onset":"2021-01-29T09:00:00+00:00",
+        "end":"2021-01-29T12:00:00+00:00","end_reason":"two consecutive assessed nonflags",
+        "flags":2,"peak_rv_bps":620.565,"peak_ratio":5.1709}
+    report={"shock_comparison":[
+        {"candidate":candidate.version,"heldback_flags":2,"incidents":1,
+         "sustained_incidents":1,"threshold":2.5,"calibration_flags":2,"calibration_rows":100,
+         "package_score_us_per_hour":10.,"episodes":[episode]} for candidate in shock.CANDIDATES],
+        "shock_chart":{"incident":episode,"points":[
+            {"start":episode["onset"],"observed":620.565,"typical":120.01,"score":2.8367,"flag":True},
+            {"start":"2021-01-29T10:00:00+00:00","observed":297.835,"typical":124.35,"score":2.7,"flag":True}]}}
+    context=demo._display(report)
+    assert "1 sustained review episode; 2 flagged hours" in context.quick_summary.finding
+    assert "620.6 bp" in context.quick_summary.finding and "5.2×" in context.quick_summary.finding
+    assert "2.8367" not in context.quick_summary.finding
+    html=demo._extension(report)
+    assert html.startswith('<section id="market-shock-chart">')
+    assert html.index("<svg")<html.index("Compare the three monitoring methods")
+    assert "to 13:00" in html and "two assessed hours without flags" in html
+    assert '<details><summary>Exact chart values' in html
+    assert '<details><summary>Compare the three monitoring methods</summary>' in html
 
 
 def test_market_helpers_coexist_with_a_preloaded_other_example():

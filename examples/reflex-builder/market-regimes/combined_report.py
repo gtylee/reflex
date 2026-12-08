@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 from html import escape
-from dataclasses import replace
 import json
 from pathlib import Path
 from reflex.review_html import render_lens_review_html
@@ -35,7 +34,7 @@ def _forecast_section(report):
                  f'above cutoff {item["threshold"]:.3f}. This is a completed forecast error, '
                  'not a forecast of the next market move.</p>')
     return (
-        '<section id="forecast-comparison"><p class="eyebrow">A different question · completed forecast error</p>'
+        '<section id="forecast-comparison"><details><summary>Separate experiment: completed forecast errors</summary><p class="eyebrow">A different question · completed forecast error</p>'
         '<h2>Do signatures add useful evidence to simple context?</h2>'
         '<p>A first experiment reviews how far the second half-hour’s realized variability exceeded a reference '
         'learned from the first half-hour. It is not a detector of sustained economic regimes, and the actual flag '
@@ -51,9 +50,9 @@ def _forecast_section(report):
         'feature extraction and durable Reaction writes. Models and cutoffs were frozen before this recorded holdout. '
         'But staging the cheaper model now uses the archived holdout evidence, so an untouched later period and human '
         'review are needed before making a comparative acceptance claim.</p>'
-        '<h3>Why the next experiment is different</h3><p>The persistent-volatility study below asks whether whole-hour '
+        '<h3>Why the next experiment is different</h3><p>The persistent-volatility study above asks whether whole-hour '
         'realized price variability is elevated above a rolling past-only reference and remains elevated. It separately '
-        'records onset, repeated flags, recovery and missing-data censoring, rather than treating forecast errors as regimes.</p></section>'
+        'records onset, repeated flags, recovery and missing-data censoring, rather than treating forecast errors as regimes.</p></details></section>'
     )
 
 
@@ -61,14 +60,8 @@ def combined(forecast,shock,out):
     forecast_path=forecast/"review-report.json";shock_path=shock/"review-report.json"
     f=json.loads(forecast_path.read_text());s=json.loads(shock_path.read_text())
     enrich(s);enrich_forecast(f)
-    revision=f["fit_diagnostics"]["staging_revision"]
-    context=_display(s)
-    context=replace(context,material_finding=(
-        f"Signature added {revision['signature_only']} new flags beyond simple half-hour context; "
-        +context.material_finding
-    ))
-    html=render_lens_review_html(s,context=context)
-    html=html.replace("</header>","</header>"+_forecast_section(f)+_extension(s),1)
+    html=render_lens_review_html(s,context=_display(s))
+    html=html.replace("</header>","</header>"+_extension(s)+_forecast_section(f),1)
     out.write_text(html)
     return out
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import Counter
 
 from reflex.review_html import FeaturePresentation, ReviewDisplayContext, render_lens_review_html
+from reflex.review_presentation import ReviewSummary
 
 from lens import LENS_ID, POLICY, policy_digest, version
 from dashboard import ontology_display, bau_display, add_method_section
@@ -38,19 +39,18 @@ def make_report(events, observed, profile: dict, replay: dict, ontology: dict) -
     groups = Counter(_group(result["payload"]) for _, result in eligible)
     flagged_groups = Counter(_group(result["payload"]) for _, result in flags)
     exemplars = sorted((_example(event, obs) for event, obs in flags), key=lambda x: -x["score"])
-    # Select a genuine same-capture comparison, but do not invent a historical
-    # peer. Different support cohort avoids the renderer's historical-peer copy.
+    # The comparison is a real below-cutoff publisher in this same capture,
+    # selected first by nearest record count. It is not a historical baseline.
     first = exemplars[0] if exemplars else None
     ordinary = sorted((_example(event, obs) for event, obs in clear),
         key=lambda x: (abs(x["total_records"]-(first["total_records"] if first else 10)),
                        -x["score"],x["subject"]))
     chosen = ordinary[0] if ordinary else None
-    opposite = [row for row in ordinary if not first or row["group"] != first["group"]]
-    example_text = (f"{first['subject']} had {first['economic_records']} of {first['total_records']} records tagged economics "
-                    f"({first['score']:.1%}); above our fixed 50% rule.") if first else "No publisher met the fixed majority rule."
-    normal_text = (f"In the same 15-minute release, {chosen['subject']} had "
-                   f"{chosen['economic_records']} of {chosen['total_records']} ({chosen['score']:.1%}). "
-                   if chosen else "No below-cutoff eligible example exists. ")
+    example_text = (f"{first['subject']}: {first['economic_records']}/{first['total_records']} tagged economics "
+                    f"({first['score']:.1%}), above 50%.") if first else "No publisher met the fixed majority rule."
+    normal_text = (f"Same capture: {chosen['subject']}: "
+                   f"{chosen['economic_records']}/{chosen['total_records']} ({chosen['score']:.1%})."
+                   if chosen else "No below-cutoff eligible example exists.")
     audit = {
         "report_format": "reflex.rule-review.v1",
         "lens": {"lens_id": LENS_ID, "lens_version": version(),
@@ -100,31 +100,36 @@ def make_report(events, observed, profile: dict, replay: dict, ontology: dict) -
     audit["ontology"] = ontology_display(ontology,profile)
     audit["bau"] = bau_display(replay,observed)
     audit["time_series_playbook"] = method_plan(audit)
-    # If the only clear sample shares the flag cohort, the historical renderer
-    # must not describe it as a historical comparison. Its actual value remains
-    # visible here, and the complete unflagged evidence is saved in JSON.
-    display = dict(audit)
-    # Shared renderer's historical-peer copy is not suitable for the
-    # same-capture comparison. Keep the exact same-volume example visible
-    # in the context and show a separately retained different-cohort record
-    # in the generic unflagged audit card.
-    display["unflagged_examples"] = opposite[:1] if first else ordinary[:1]
+    summary = ReviewSummary(
+        purpose="Find publishers with mostly economics-tagged coverage in one 15-minute GDELT release.",
+        finding=(f"{marked} publisher{'s' if marked!=1 else ''} crossed the majority rule. "
+                 "Sparse publishers: not assessed, not negative results."),
+        normal="Fixed illustrative majority rule: over half tagged economics. There is no historical baseline.",
+        example=example_text + " " + normal_text,
+        action="Check the news topics and tagging; record a human judgement.",
+        limit="This is coverage metadata, not the probability of an economic event. No forecast.",
+    )
     context = ReviewDisplayContext(
-        title="Who focused on economics news?",
-        purpose=(f"GDELT monitors news worldwide. One 15-minute release contains {profile['row_count']:,} records, "
-                 f"{profile['economic_record_count']} tagged economics. "
-                 f"{total} of {len(events)} publishers had at least ten records. "
+        title="Which publishers focused on economics?",
+        purpose=(f"One 15-minute GDELT release. {total} of {len(events)} publishers had at least ten records; "
                  f"{len(events)-total} were too sparse: not assessed, not negative results."),
         item_plural="assessed publisher captures", item_singular="publisher capture",
-        normal_explanation=example_text + " " + normal_text + "There is no historical baseline.",
-        reviewer_action="Check whether editorial focus or the tagging explains the high share. Record a human judgement; do not take automatic action.",
-        caveat="Fixed illustrative majority rule, not a learned detector. The share of tagged coverage is not the probability of an economic event. No forecast.",
-        group_explanation="These size groups show the number of records in this one release. They are not learned clusters, historical comparisons or publisher rankings.",
+        normal_explanation=example_text + " " + normal_text + " There is no historical baseline.",
+        reviewer_action="Check the news topics and tagging; record a human judgement.",
+        caveat="Fixed illustrative majority rule, not the probability of an economic event. No forecast or automatic action.",
+        review_intent="rule_review", reference_kind="same_capture", quick_summary=summary,
+        group_labels={key:key for key in groups},
+        group_explanation="Groups are record counts in this one release, not historical comparisons or publisher rankings.",
         group_investigation="Check record counts, missing theme tags and publisher mix before revising the review rule.",
         features={"economic_share": FeaturePresentation(
             title="Majority of coverage tagged economics",
-            investigation=example_text + " Check the source categorisation and coverage mix.",
+            investigation=example_text + " " + normal_text + " Check coverage mix and tagging.",
             label="Economics-tagged coverage share", display_unit="%",
             units_per_display_unit=.01, decimals=1)},
     )
+    # Keep the source-wide abstention count separate from eligible cases.
+    display = dict(audit, workload_summary={
+        "point_flags":marked, "eligible":total, "eligible_unit":"eligible publishers",
+        "abstained":len(events)-total, "abstained_label":"publishers not assessed (too sparse)",
+    })
     return audit, add_method_section(render_lens_review_html(display, context=context),audit)

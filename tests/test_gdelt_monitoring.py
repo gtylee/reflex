@@ -70,6 +70,15 @@ def test_rule_majority_ties_low_support_and_actual_listener_replay(tmp_path):
     assert "real recorded demo run, not a live service" in html
     assert "not assessed, not negative results" in html
     assert "not the probability of an economic event" in html
+    # Same-release comparison must preserve the publishers and denominator,
+    # not contradict the visible evidence with historical-peer language.
+    header = html.split("<header>",1)[1].split("</header>",1)[0]
+    assert "Rule-based review" in header
+    assert "business: 8/12" in header and "tie: 5/10" in header
+    assert "Same capture" in header and "There is no historical baseline" in header
+    assert "historical comparison" not in header
+    assert audit["same_capture_comparison"]["subject"] == "tie"
+    assert audit["flagged_examples_by_driver"][0]["reference_values"] is None
     assert "Why did REFLEX not try more models yet?" in html
     assert "Plan only — not built or live" in html
     assert all(row["candidate"] for row in audit["time_series_playbook"]["candidates_not_run"])

@@ -21,6 +21,7 @@ from reflex.runtime import ReactionRuntime
 from reflex.review import build_lens_review_report
 from reflex.review_html import FeaturePresentation, ReviewDisplayContext, render_lens_review_html
 from reflex.review_technical import TechnicalReviewContext
+from reflex.review_presentation import ReviewSummary
 
 from market_regime_build import save, ontology_result
 from market_source import EUR,BTC,START,END,TEST,HOUR,read_bars,block
@@ -165,6 +166,11 @@ def enrich(report):
                   {"label":"Timezones","value":"BTC epoch/text verified UTC; EUR source clock unresolved"},
                   {"label":"Policy","value":"First flag starts episode; second flag establishes sustained; two consecutive assessed nonflags close"}],
         "limitations":"No cross-market synchronization, seasonal FX inference or future data. Lost observations censor recovery instead of proving normalization."}
+    report["workload_summary"]={
+        "eligible":primary["heldback_rows"], "eligible_unit":"assessed market hours",
+        "point_flags":primary["heldback_flags"], "incident_count":primary["incidents"],
+        "incident_unit":"review episode" if primary["incidents"]==1 else "review episodes",
+    }
     report["incident_summary"]={
         "summary":"Review workload measured from the same held-back hours. Not the number of proven economic incidents.",
         "metrics":[{"label":"Primary flagged hours","value":primary["heldback_flags"]},
@@ -196,14 +202,16 @@ def _extension(report):
         f'<p class="note">Frozen cutoff {x["threshold"]:.4f}; calibration {x["calibration_flags"]}/{x["calibration_rows"]}; '
         f'measured package scoring {x["package_score_us_per_hour"]:.1f} µs/hour.</p></div>'
         for x in comparison)
-    html=("<section><h2>Which detector produces a manageable review queue?</h2>"
+    methods=("<section><details><summary>Compare the three monitoring methods</summary>"
+          "<h2>Which detector produces a manageable review queue?</h2>"
           "<p>Each candidate sees the same past-only rolling reference and separate time folds. "
           "A shock score responds immediately; smoothed or cumulative scores retain evidence of persistent elevation. "
           "Each has a separately calibrated 2% target. We stage EWMA because the task explicitly asks about persistence, "
           "not because it has been proven more accurate. No independent labels exist.</p>"
           +table+"<p class='note'>Measured fitted package scoring, on this machine; excludes source extraction and durable writes. "
           "An incident starts on a flagged hour, is called sustained after its second flag, and recovers only after two consecutive assessed nonflags. "
-          "Missing hours censor recovery, not quiet returns. Counts are workload, not accuracy.</p></section>")
+          "Missing hours censor recovery, not quiet returns. Counts are workload, not accuracy.</p>")
+    html=""
     if chart:
         pts=chart["points"];episode=chart["incident"]
         # Onset comparison is derived from actual independent candidate episodes.
@@ -212,11 +220,11 @@ def _extension(report):
             and e["onset"]<=episode["end"] and e["end"]>=episode["onset"]),None)
         if matched:
             delay=(datetime.fromisoformat(episode["onset"])-datetime.fromisoformat(matched["onset"])).total_seconds()/3600
-            html+=("<section><h2>Immediate shock or delayed persistence?</h2>"
+            methods+=("<h3>Immediate shock or delayed persistence?</h3>"
                 f"<p>The same observed episode appeared in the instantaneous detector at <b>{esc(matched['onset'])}</b> "
                 f"and the EWMA at <b>{esc(episode['onset'])}</b> (hour-start labels, decisions available at the hour end). "
                 f"EWMA minus MAD onset difference: {delay:+.0f} hours. This is an observed timing trade-off, not evidence "
-                "that one detects the truth better. Retain instantaneous MAD as the cheap immediate-review baseline; stage smoothed persistence separately for human review.</p></section>")
+                "that one detects the truth better. Retain instantaneous MAD as the cheap immediate-review baseline; stage smoothed persistence separately for human review.</p>")
         first=datetime.fromisoformat(pts[0]["start"]);last=datetime.fromisoformat(pts[-1]["start"])
         width,height=350,220; span=max(1.,(last-first).total_seconds())
         ymax=max(p[key] for p in pts for key in ("observed","typical"))*1.08
@@ -234,42 +242,64 @@ def _extension(report):
                            " ".join(f"{xpos(p):.2f},{ypos(p[key]):.2f}" for p in chunk)+'"/>' for chunk in chunks)
         dots="".join(f'<circle cx="{xpos(p):.2f}" cy="{ypos(p["observed"]):.2f}" r="3.5" fill="#a8422b"/>' for p in pts if p["flag"])
         rows="".join(f"<tr><td>{esc(p['start'][5:16].replace('T',' '))}</td><td>{p['observed']:.1f}</td><td>{p['typical']:.1f}</td><td>{p['score']:.2f}</td><td>{'Yes' if p['flag'] else 'No'}</td></tr>" for p in pts)
-        html+=('<section id="market-shock-chart"><h2>A real recorded volatility episode (BTC/USDT)</h2>'
-            f"<p>Onset hour-start: <b>{esc(episode['onset'])}</b> (decision available at hour end). Closing hour-start: <b>{esc(episode['end'])}</b> "
-            f"({esc(episode['end_reason'])}). {episode['flags']} flagged hours; peak observed variability "
-            f"{episode['peak_rv_bps']:.1f} bp, up to {episode['peak_ratio']:.1f} times its prior reference. "
-            "The chart deliberately shows a prominent historical episode for illustration, not a random or prospective test.</p>"
-            '<p><span style="color:#167d83">● Observed variability</span> &nbsp; <span style="color:#536577">● Prior rolling reference</span> &nbsp; <span style="color:#a8422b">● Review flag</span></p>'
+        onset=datetime.fromisoformat(episode["onset"])
+        close=datetime.fromisoformat(episode["end"])+HOUR
+        outcome=("two assessed hours without flags closed the review" if episode["end_reason"]=="two consecutive assessed nonflags"
+                 else "recovery not observed")
+        html+=('<section id="market-shock-chart"><h2>What happened in the recorded episode?</h2>'
+            f"<p><b>{esc(episode['series'])} · {esc(onset.strftime('%d %b %Y, %H:%M'))} to "
+            f"{esc(close.strftime('%H:%M') if close.date()==onset.date() else close.strftime('%d %b, %H:%M'))}</b></p>"
+            '<p class="note"><span style="color:#167d83">● Observed variability</span> &nbsp; <span style="color:#536577">● Prior rolling reference</span> &nbsp; <span style="color:#a8422b">● Review flag</span></p>'
             f'<svg role="img" aria-label="Actual BTC hourly variability and past rolling reference across the recorded incident, with flagged dots" viewBox="0 0 {width} {height}" style="width:100%;background:#f5f8fa;border-radius:8px">'
             f'<path d="M36 16V{height-32}H{width-9}" fill="none" stroke="#a7b6be"/>'
             f'<text x="5" y="17" font-size="10">{ymax:.0f}</text><text x="5" y="{height-31}" font-size="10">0</text><text x="5" y="36" font-size="10">bp</text>'
             +lines("observed","#167d83")+lines("typical","#536577")+dots
             +f'<text x="36" y="{height-12}" font-size="9">{esc(pts[0]["start"][5:16].replace("T"," "))}</text>'
             +f'<text text-anchor="end" x="{width-9}" y="{height-12}" font-size="9">{esc(pts[-1]["start"][5:16].replace("T"," "))} UTC</text></svg>'
+            f"<p>{episode['flags']} flagged hours; {esc(outcome)}. "
+            "Each decision was available only after its hour completed (hour-start to last observed hour-end shown above).</p>"
+            f"<p>Peak hour variability <b>{episode['peak_rv_bps']:.1f} bp</b> "
+            f"(up to {episode['peak_ratio']:.1f}× its recent reference). "
+            "100 bp = 1 percentage point of variability, not a change in the closing price.</p>"
             '<details><summary>Exact chart values (hour start UTC)</summary><div style="overflow:auto"><table style="font-size:.85rem"><thead><tr><th>Hour</th><th>Observed bp</th><th>Typical bp</th><th>Score</th><th>Flag</th></tr></thead><tbody>'
             +rows+'</tbody></table></div></details></section>')
-    return html
+    return html+methods+"</details></section>"
 
 
 def _display(report):
     primary=next(c for c in report["shock_comparison"] if c["candidate"]==PRIMARY)
-    instant=next(c for c in report["shock_comparison"] if c["candidate"]=="rolling-mad-v1")
-    cumulative=next(c for c in report["shock_comparison"] if c["candidate"]=="cusum-v1")
-    return ReviewDisplayContext(title="When did high realized price variability persist?",purpose="Review unusual realized price variability in completed historical hours; distinguish single shocks from repeated elevated variability.",
+    incident=(report.get("shock_chart") or {}).get("incident")
+    sustained=primary["sustained_incidents"]
+    findings=f'{sustained} sustained review episode{"s" if sustained!=1 else ""}; {primary["heldback_flags"]} flagged hours.'
+    if incident:
+        findings+=(f' {incident["series"]}: peak {incident["peak_rv_bps"]:.1f} bp '
+                   f'(up to {incident["peak_ratio"]:.1f}× its recent reference).')
+    summary=ReviewSummary(
+        purpose="Check completed BTC/USDT and EUR/USD hours for repeated unusually large price swings.",
+        finding=findings,
+        normal="Compared with the previous 48 eligible completed hours.",
+        action="Check price path, minute-data coverage and relevant news.",
+        limit="Historical review only: no prediction, trading or known regime labels.",
+    )
+    return ReviewDisplayContext(title="When did unusually large price swings persist?",
+        purpose="Review completed BTC/USDT and EUR/USD hours for swings that stayed above their own recent level.",
         item_plural="completed market hours",item_singular="market hour",
-        review_intent="regime_review",reference_kind="historical",
+        review_intent="regime_review",reference_kind="historical",quick_summary=summary,
         group_labels={EUR:"EUR/USD (source clock)",BTC:"BTC/USDT (UTC)"},
-        material_finding=(f"EWMA flagged {primary['heldback_flags']} hours in {primary['incidents']} review incident(s); "
-                          f"immediate MAD flagged {instant['heldback_flags']} hours and CUSUM {cumulative['heldback_flags']}. "
-                          "These are observed review counts, not proven market regimes."),
-        normal_explanation="Each market is compared with its own recent 48 eligible completed hours. The smoothed statistic retains evidence of earlier elevations; a flag asks whether the ongoing episode warrants review.",
-        reviewer_action="Inspect the actual price path, minute data coverage and relevant news, and establish whether the episode merits investigation.",
-        caveat="Historical realized variability, not a prediction or trading signal; no independent anomaly/regime labels or human review.",
+        material_finding=findings,
+        normal_explanation="Reference: the previous 48 eligible completed hours.",
+        reviewer_action="Check the price path, data coverage and relevant news.",
+        caveat="Historical review only, not a forecast or trading signal. No known regime labels.",
         group_explanation="Separate market histories normalize scale; pooled review cutoffs need not give equal rates.",
         group_investigation="Check session gaps, changing volatility environments and record coverage before changing thresholds.",
-        features={Z:FeaturePresentation("Instantaneous positive excess","Inspect observed versus typical bp.",display_unit="robust scale"),
-                  EWMA:FeaturePresentation("Smoothed positive excess","Inspect prior and current observed versus typical variability; review the persistence episode.",display_unit="robust scale"),
-                  CUSUM:FeaturePresentation("Cumulative positive excess","Inspect the accumulated evidence and gap resets.",display_unit="robust scale")},
+        features={OBSERVED:FeaturePresentation("Observed price variability","Check data coverage and the market path.",
+                                               label="Within-hour variability",display_unit="bp"),
+                  Z:FeaturePresentation("Immediate large price swing","Inspect observed versus typical bp.",
+                                        label="Immediate price variability",comparison_kind="score_only",comparison_feature=OBSERVED),
+                  EWMA:FeaturePresentation("Repeated large price swings","Inspect recent and current variability; review the episode.",
+                                            label="Persistent price variability",comparison_kind="score_only",comparison_feature=OBSERVED),
+                  CUSUM:FeaturePresentation("Accumulated large price swings","Inspect accumulated evidence and gap resets.",
+                                             label="Accumulated price variability",comparison_kind="score_only",comparison_feature=OBSERVED)},
         technical=TechnicalReviewContext(
             source_explanation="Only complete hours (60 positive finite minute closes) are eligible. Compute 59 within-hour log price increments; no returns across gaps. No cross-market clock joins.",
             split_explanation="Same locked source-calendar fit/selection/calibration/heldback blocks as the half-hour study. Previous 48 eligible hours supply an adaptive past-only reference; first 48 per market wash in. The earlier data can seed holdout state; never use later hours.",
