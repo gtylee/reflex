@@ -168,3 +168,41 @@ def test_phone_default_view_answers_review_questions_without_exposing_audit_valu
     assert "source_recipe" in rendered
     with pytest.raises(ValueError, match="positive and finite"):
         FeaturePresentation("Invalid", "Check", units_per_display_unit=0)
+
+
+def test_technical_walkthrough_visible_and_reconciles_saved_score():
+    lens = _load_example("lens", "bpi2017")
+    context = _load_example("review_context", "bpi2017").BPI_REVIEW_CONTEXT
+    package = build_lens_package(
+        fit_rows=_rows(lens, 0, 60), selection_rows=_rows(lens, 60, 20),
+        calibration_rows=_rows(lens, 80, 60), candidates=lens.CANDIDATES,
+        goal="Review completed case process profiles", feature_metadata=lens.FEATURE_METADATA,
+        calibration_rate=.1)
+    observations = package.score(_rows(lens, 140, 4, unusual=True) + _rows(lens, 144, 4))
+    report = build_lens_review_report(package, observations)
+    html = render_lens_review_html(report, context=context)
+    parser = _DefaultVisibleText()
+    parser.feed(html)
+    visible = parser.text
+    for item in (
+        "How REFLEX actually works", "What goes into the lens", "Source calculation:",
+        "Learn, select, calibrate, then replay", "Why this candidate won",
+        "One pooled reference", "Clustered peer references", "K-means", "MAD",
+        "Used scale", "Worked example:", "Sum of all contributions", "Recorded cutoff:",
+        "Held-back replay:", "No reviewer verdicts have been recorded",
+    ):
+        assert item in visible
+    assert "not a probability" in visible
+    assert "no measured precision, recall" in visible
+    assert report["calibration"]["threshold"] == package.threshold
+    assert report["calibration"]["comparator"] == ">"
+    assert report["flagged_examples_by_driver"][0]["supporting_event_ids"][0] not in visible
+    # Old archive reports contain threshold in the exact observations only.
+    legacy = {**report, "calibration": {key: value for key, value in report["calibration"].items()
+                                       if key not in {"threshold", "comparator"}}}
+    rendered = render_lens_review_html(legacy, context=context)
+    assert f"Recorded cutoff: <strong>{package.threshold:,.5f}".rstrip("0").rstrip(".") in rendered
+    exemplar = report["flagged_examples_by_driver"][0]
+    invalid = {**exemplar, "reference_details": {}}
+    broken = {**report, "flagged_examples_by_driver": [invalid]}
+    assert "lacks the feature reference or scale needed" in render_lens_review_html(broken, context=context)

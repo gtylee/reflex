@@ -1,6 +1,7 @@
 """Business wording for the BPI completed-application review example."""
 
 from reflex.review_html import FeaturePresentation, ReviewDisplayContext
+from reflex.review_technical import TechnicalReviewContext
 
 BPI_REVIEW_CONTEXT = ReviewDisplayContext(
     title="Which loan applications need a closer look?",
@@ -15,6 +16,55 @@ BPI_REVIEW_CONTEXT = ReviewDisplayContext(
                        "and timing. These are statistical comparison groups, not customer types or risk ratings."),
     group_investigation=("Inspect the flagged histories in this group first. Check whether legitimately "
                          "complex applications account for the concentration before changing the review rule."),
+    technical=TechnicalReviewContext(
+        source_explanation=("The BPI Challenge 2017 source is a loan application event log. Group the timestamped event records "
+                            "by application ID and construct one six-feature row after the case is complete. Exclude the "
+                            "five outcome-status activity types (A_Cancelled, A_Denied, O_Accepted, O_Cancelled and O_Refused) "
+                            "from feature construction and supporting evidence; completion time can still use the final recorded event. "
+                            "The source includes activity and resource identifiers, not a diagnosis of workflow problems."),
+        split_explanation=("Split the applications in order of their completion time, keeping equal completion times together. "
+                           "An application may have started before another block's completion date; the split is by completion, "
+                           "not by the first event. Each case and its evidence belong to only one block."),
+        candidate_labels={
+            "bpi2017.application-process@pooled-v1": "One pooled reference",
+            "bpi2017.application-process@clustered-v1": "Clustered peer references",
+        },
+        candidate_comparison=("The pooled candidate uses one historical median profile for all applications. The clustered candidate "
+                              "learns several reference profiles, or centres, from the same scaled features. Compare their "
+                              "median mean-absolute normalized reconstruction errors on the later selection block: how close "
+                              "an ordinary case is to its fitted reference. Lower is better for that proxy. This selects a "
+                              "better-fitting baseline, not a more accurate fraud or operational error classifier."),
+        grouping_explanation=("For the clustered candidate, K-means learns up to four centres in the scaled six-feature "
+                              "space from training data. At scoring time, assign the case to the centre with the smallest "
+                              "mean absolute normalized distance. The corresponding reference values are that centre "
+                              "converted back to original units. A centre is a statistical summary, not a real application, "
+                              "business category, or explanation of why the journey was unusual."),
+        scaling_explanation=("Hours and counts are not directly comparable. For each feature, use the training median "
+                             "and a robust spread: 1.4826 multiplied by the median absolute deviation (MAD), which is "
+                             "the median distance of the training values from their median. The factor makes MAD broadly "
+                             "comparable to a standard deviation under a normal distribution. A zero MAD requires an explicit choice."),
+        score_explanation=("For each of the six features, calculate the absolute gap between the observed value and its "
+                           "assigned reference, divided by that feature's fitted scale. Average those six normalized gaps. "
+                           "An individual contribution is its normalized gap divided by six, so the six contributions add "
+                           "to the score exactly. A larger value means further from the historical reference; it is not a probability."),
+        cutoff_explanation=("Set the cutoff at the upper empirical quantile of the separate calibration block "
+                            "using the recorded target review rate. The model is frozen and a score strictly greater than "
+                            "the cutoff is flagged; ties at the cutoff are not. The same cutoff applies to every peer group."),
+        limitations=("This is a retrospective historical replay, not early warning while an application is still open. "
+                     "The event log has no independent anomaly labels, so there is no measured precision, recall, or false-positive rate. "
+                     "A fitted reference, an unusual duration, or a cluster imbalance does not identify a cause or prove an error. "
+                     "New data or process changes can invalidate the historical reference and need validation."),
+        feedback_explanation=("A human reviewer should confirm whether a flag was useful, not useful, or needs more context, "
+                              "with a rationale. REFLEX can retain an append-only verdict against the exact observation, "
+                              "Lens version and package digest. Evaluate such feedback separately; changing features, thresholds "
+                              "or policies requires replay and approval rather than automatically rewriting the serving Lens."),
+        score_decomposition="mean_absolute_normalized_distance",
+        zero_scale_explanations={
+            "offer_count": ("One offer is a natural count unit. The explicit one-offer scale avoids division by zero and "
+                            "keeps the offer-count feature; it is not a measured spread. Reconsider this choice with reviewers "
+                            "if offer-related flags dominate.")
+        },
+    ),
     features={
         "duration_hours": FeaturePresentation(
             label="Time taken", title="Unusual processing time",

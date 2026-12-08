@@ -8,6 +8,8 @@ import json
 import math
 from typing import Any, Mapping
 
+from .review_technical import TechnicalReviewContext, render_technical_walkthrough
+
 
 @dataclass(frozen=True)
 class FeaturePresentation:
@@ -41,6 +43,7 @@ class ReviewDisplayContext:
     group_explanation: str
     group_investigation: str
     features: Mapping[str, FeaturePresentation] = field(default_factory=dict)
+    technical: TechnicalReviewContext | None = None
 
 
 def _text(value: Any) -> str:
@@ -221,6 +224,9 @@ def render_lens_review_html(report: Mapping[str, Any], *, context: ReviewDisplay
                 f'<p class="quick-example">For example, {_text(_label(name, metadata, context).lower())}: '
                 f'<b>{_display(name, observed, metadata, context)}</b> versus '
                 f'<b>{_display(name, reference, metadata, context)}</b> for the historical comparison.</p>')
+    technical_html = (render_technical_walkthrough(report, context.technical)
+                      if context.technical else "")
+    method_link = '<p class="method-link"><a href="#method">Read how the lens works ↓</a></p>' if context.technical else ""
     # A compact complete audit section, including recipes, raw split and
     # calibration counts, package identity, and zero-spread decisions.
     audit_report = {key: report.get(key) for key in
@@ -249,17 +255,31 @@ p{{margin:8px 0 12px}} .eyebrow{{font-size:.75rem;font-weight:700;letter-spacing
 summary{{cursor:pointer;font-weight:600;font-size:.9rem;min-height:36px;display:list-item}}
 pre{{font-size:.75rem;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto;background:#f2f5f7;padding:10px}}
 footer{{color:#445e72;font-size:.9rem;padding:6px 4px}}
+.method-link a{{color:#116b65;font-weight:650}} .method-link{{margin-bottom:0}}
+.technical h3{{font-size:1.14rem;margin:0 0 8px}} .tech-step{{border-top:1px solid #dde5ea;padding-top:20px;margin-top:20px}}
+.tech-step h4{{font-size:1rem;margin:0 0 8px}} .technical-features{{margin:12px 0}} .technical-features dt{{font-weight:700;margin:14px 0 3px}}
+.technical-features dt span,.recipe{{font-size:.88rem;color:#4a6175;font-weight:400}} .technical-features dd{{margin:0 0 10px}}
+.stages{{list-style:none;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
+.stages li{{padding:10px;background:#f2f6f8;border-radius:8px;min-width:0}} .stages strong{{font-size:1.35rem;display:block;color:#116b65}}
+.stages p{{font-size:.87rem;margin:4px 0 0}} .stage-number{{font-size:.75rem;color:#536e7d}}
+.candidate-comparison,.contributions,.plain-stat{{padding:0;list-style:none}}
+.candidate-comparison li,.contributions li{{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #dde6eb;padding:9px 0}}
+.candidate-comparison span{{display:block;font-size:.84rem}} .candidate-comparison strong,.contributions strong{{font-variant-numeric:tabular-nums;flex-shrink:0}}
+.worked-example{{padding:13px;background:#f6fafb;border:1px solid #dbe8ed;border-radius:12px}}
+.formula{{background:#e9f3f3;color:#185d5a;border-radius:8px;padding:10px;font-size:1rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.8}}
+.plain-stat li{{margin:.4rem 0}} .technical .warning ul{{margin:0;padding-left:18px}}
 @media(min-width:640px){{main{{padding:24px 24px 48px}} header,section,article{{padding:24px}} .case-grid{{display:grid;grid-template-columns:1fr 1fr;gap:14px}} .case-grid article{{margin-bottom:0}}}}
 @media(max-width:360px){{.bar-label{{flex-wrap:wrap}} header,section,article{{padding:14px}}}}
 </style></head><body><main><header><p class="eyebrow">REFLEX · Historical review</p><h1>{_text(context.title)}</h1>
 <p>{_text(context.purpose)}</p><p class="hero-number">{_count(flagged)} of {_count(total)}</p>
 <p class="hero-label">{_text(context.item_plural)} worth reviewing ({_pct(rate)})</p>
 <p>{_text(context.normal_explanation)} {why}</p>{top_comparison}<p><b>What to do:</b> {_text(context.reviewer_action)}</p>
-<p class="caveat">{_text(context.caveat)}</p></header>
+<p class="caveat">{_text(context.caveat)}</p>{method_link}</header>
 <section><h2>Why they were marked</h2>{driver_chart}<p class="note">{breakdown_note}</p></section>
 <h2>Examples to investigate</h2><div class="case-grid">{case_cards or '<p>No feature-level examples are available.</p>'}</div>
 <section><h2>What an unflagged case looks like</h2>{normal}</section>
 <section><h2>Does one group get more reviews?</h2><p>{_text(context.group_explanation)}</p>{group_chart}{group_warning}</section>
+{technical_html}
 <section><h2>Technical detail and evidence</h2><p class="note">For validation and audit. The raw values, scoring method, fitted references and source evidence have not changed.</p>
 {_audit(audit_report, fixed_label="Open full package, feature definitions, calibration and audit details")}</section>
 <footer>{_text(" ".join(report["limitations"]))}</footer></main></body></html>'''
