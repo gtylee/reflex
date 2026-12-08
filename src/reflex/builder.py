@@ -18,11 +18,12 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 from urllib.request import Request, urlopen
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from .contracts.reactions import FunctionRef, ReactionDefinition, ReactionNode
 from .core.models.events import ObservationEvent, stable_id
 from .registry import FunctionRegistry
-from .builder_profiles import load_package, score as score_profile, train_package
+from .builder_profiles import feature_row, load_package, score as score_profile, train_package
+from .review import build_lens_review_report
 
 
 class BuilderSpec(BaseModel):
@@ -34,9 +35,19 @@ class BuilderSpec(BaseModel):
     rationale: str = Field(min_length=8, max_length=500)
     source_field: str = Field(min_length=1, max_length=100)
     review_rate: float = Field(gt=0, lt=.5)
+    zero_spread_policy: Literal["error", "drop", "unit_scale", "fixed_domain_scale"] = "error"
+    fixed_domain_scale: float | None = Field(default=None, gt=0)
     review_only: Literal[True] = True
     function_ref: str
     version: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def validate_spread_policy(self) -> "BuilderSpec":
+        if self.zero_spread_policy == "fixed_domain_scale" and self.fixed_domain_scale is None:
+            raise ValueError("fixed_domain_scale policy requires an explicit positive fixed_domain_scale")
+        if self.zero_spread_policy != "fixed_domain_scale" and self.fixed_domain_scale is not None:
+            raise ValueError("fixed_domain_scale is only valid with the fixed_domain_scale policy")
+        return self
 
 
 class ChatModel(Protocol):
@@ -107,7 +118,9 @@ class BuilderSession:
         return response
 
     def propose(self, *, domain: str, goal: str, rationale: str,
-                source_field: str, review_rate: float = .1) -> BuilderSpec:
+                source_field: str, review_rate: float = .1,
+                zero_spread_policy: Literal["error", "drop", "unit_scale", "fixed_domain_scale"] = "error",
+                fixed_domain_scale: float | None = None) -> BuilderSpec:
         if not self.events:
             raise ValueError("load historical JSONL events before proposing a lens")
         supported = {"payment-exception": ("payment.exception.review@1", {"amount"}),
@@ -122,9 +135,13 @@ class BuilderSession:
         self.revision += 1
         self.spec = BuilderSpec(domain=domain, goal=goal, rationale=rationale, source_field=source_field,
                                 review_rate=review_rate, function_ref=function_ref,
+                                zero_spread_policy=zero_spread_policy,
+                                fixed_domain_scale=fixed_domain_scale,
                                 version=self.revision)
         self.package = train_package(self.events, domain=domain, source_field=source_field,
-                                     goal=goal, review_rate=review_rate)
+                                     goal=goal, review_rate=review_rate,
+                                     zero_spread_policy=zero_spread_policy,
+                                     fixed_domain_scale=fixed_domain_scale)
         self.approved = False
         self.replay = self._replay()
         return self.spec
@@ -132,7 +149,8 @@ class BuilderSession:
     def refine(self, **changes: Any) -> BuilderSpec:
         if self.spec is None:
             raise ValueError("propose a lens before refining")
-        allowed = {"goal", "rationale", "source_field", "review_rate"}
+        allowed = {"goal", "rationale", "source_field", "review_rate",
+                   "zero_spread_policy", "fixed_domain_scale"}
         if set(changes) - allowed:
             raise ValueError("only goal, rationale, source field, or review rate can be refined")
         self.revision += 1
@@ -140,7 +158,9 @@ class BuilderSession:
                                                 "version": self.revision})
         self.package = train_package(self.events, domain=self.spec.domain,
                                      source_field=self.spec.source_field,
-                                     goal=self.spec.goal, review_rate=self.spec.review_rate)
+                                     goal=self.spec.goal, review_rate=self.spec.review_rate,
+                                     zero_spread_policy=self.spec.zero_spread_policy,
+                                     fixed_domain_scale=self.spec.fixed_domain_scale)
         self.approved = False
         self.replay = self._replay()
         return self.spec
@@ -258,6 +278,11 @@ class BuilderSession:
                 examples.append({"event": match[0], "result": match[1]})
         manifest = self.package.manifest if self.package is not None else {}
         requested_rate = manifest.get("calibration_rate")
+        review_report = None
+        if self.package is not None and self.spec is not None:
+            report_rows = [feature_row(self.spec.domain, event, self.spec.source_field)
+                           for event in self.events]
+            review_report = build_lens_review_report(self.package, self.package.score(report_rows))
         return {"event_count": len(scored), "alert_count": len(alerts),
                 "alert_rate": len(alerts) / len(scored),
                 "review_budget": {"calibration_rate": requested_rate,
@@ -269,8 +294,12 @@ class BuilderSession:
                                 "threshold": manifest.get("threshold"),
                                 "candidate_selection": manifest.get("candidate_selection"),
                                 "selected_candidate": manifest.get("candidate_ref"),
+                                "feature_metadata": manifest.get("feature_metadata"),
+                                "fit_diagnostics": manifest.get("fit_diagnostics"),
+                                "group_flag_rates": manifest.get("calibration_group_diagnostics"),
                                 "source_fingerprint": manifest.get("source_fingerprint")},
                 "examples": examples,
+                "review_report": review_report,
                 "warning": "Historical replay is illustrative; labels were not supplied or used."}
 
 

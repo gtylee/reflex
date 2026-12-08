@@ -97,7 +97,8 @@ class FittedLensPackage:
                                          row.window_start.isoformat(), row.window_end.isoformat()),
                 observation_type="anomaly_score", lens_id=self.lens_id, lens_version=self.version,
                 subject=row.subject, window_start=row.window_start, window_end=row.window_end,
-                value={**details, "score": score, "threshold": self.threshold,
+                value={**details, "feature_metadata": self.manifest.get("feature_metadata", []),
+                       "score": score, "threshold": self.threshold,
                        "is_anomaly": score > self.threshold},
                 supporting_event_ids=row.supporting_event_ids,
                 model_version=self.version,
@@ -105,7 +106,10 @@ class FittedLensPackage:
                          "training_cutoff": self.manifest["training_end"],
                          "selection_metric": self.manifest["selection_metric"],
                          "selection_loss": self.manifest["selection_loss"],
-                         "calibration_rate": self.manifest["calibration_rate"]},
+                         "calibration_rate": self.manifest["calibration_rate"],
+                         "cohort": row.cohort,
+                         "calibration_group_diagnostics": self.manifest.get(
+                             "calibration_group_diagnostics", [])},
                 provenance={"package_format": PACKAGE_FORMAT,
                             "package_sha256": self.manifest["package_sha256"],
                             "candidate_ref": self.manifest["candidate_ref"]},
@@ -129,6 +133,9 @@ def build_lens_package(
     goal: str,
     calibration_rate: float = 0.01,
     source_fingerprint: str | None = None,
+    feature_metadata: Sequence[Mapping[str, str]] | None = None,
+    group_rate_warning_multiple: float = 2.0,
+    group_rate_warning_min_rows: int = 20,
 ) -> FittedLensPackage:
     """Select on a later training block, refit on training, then calibrate.
 
@@ -146,8 +153,14 @@ def build_lens_package(
         raise ValueError("goal must describe the intended review decision")
     if not 0 < calibration_rate < 0.5:
         raise ValueError("calibration_rate must be between 0 and 0.5")
+    if not math.isfinite(group_rate_warning_multiple) or group_rate_warning_multiple <= 1:
+        raise ValueError("group_rate_warning_multiple must be finite and greater than one")
+    if group_rate_warning_min_rows < 1:
+        raise ValueError("group_rate_warning_min_rows must be positive")
     _validate_rows(fit_rows, selection_rows, calibration_rows)
     schema = tuple(fit_rows[0].feature_values)
+    feature_schema = _feature_schema(schema, feature_metadata,
+                                     require_complete=feature_metadata is not None)
     candidate_refs = [f"{candidate.lens_id}@{candidate.version}" for candidate in candidates]
     if len(set(candidate_refs)) != len(candidate_refs):
         raise ValueError("candidate IDs and versions must be unique")
@@ -178,6 +191,30 @@ def build_lens_package(
     calibration_scores = _scores(selected, model, calibration_rows)
     threshold = float(np.quantile(calibration_scores, 1.0 - calibration_rate, method="higher"))
     calibration_alerts = sum(score > threshold for score in calibration_scores)
+    calibration_groups: dict[str, dict[str, int]] = {}
+    for row, score in zip(calibration_rows, calibration_scores, strict=True):
+        group = str(row.cohort or "all")
+        counts = calibration_groups.setdefault(group, {"row_count": 0, "alert_count": 0})
+        counts["row_count"] += 1
+        counts["alert_count"] += int(score > threshold)
+    group_diagnostics = []
+    for group, counts in sorted(calibration_groups.items()):
+        observed = counts["alert_count"] / counts["row_count"]
+        standard_error = math.sqrt(calibration_rate * (1.0 - calibration_rate) /
+                                   counts["row_count"])
+        warning_threshold = max(calibration_rate * group_rate_warning_multiple,
+                                 calibration_rate + 2.0 * standard_error)
+        enough_support = counts["row_count"] >= group_rate_warning_min_rows
+        warning = enough_support and observed > warning_threshold
+        group_diagnostics.append({"group": group, **counts, "observed_rate": observed,
+                                  "requested_pooled_rate": calibration_rate,
+                                  "warning_rate_threshold": warning_threshold,
+                                  "warning": warning,
+                                  "warning_reason": (
+                                      "group flag rate materially exceeds pooled review budget"
+                                      if warning else None),
+                                  "sample_note": ("small cohort; interpret rate cautiously"
+                                                  if not enough_support else None)})
     encoded = dict(selected.encode(model))
     _canonical_json(encoded)
     candidate_ref = f"{selected.lens_id}@{selected.version}"
@@ -189,7 +226,9 @@ def build_lens_package(
         "candidate_version": selected.version,
         "provider": getattr(selected, "provider", None),
         "provider_version": getattr(selected, "provider_version", None),
-        "feature_schema": list(selected.feature_names),
+        "feature_schema": [item["name"] for item in feature_schema],
+        "feature_metadata": feature_schema,
+        "feature_metadata_complete": feature_metadata is not None,
         "selection_metric": selected.metric_name,
         "selection_loss": selection_loss,
         "candidate_selection": [
@@ -201,6 +240,7 @@ def build_lens_package(
         "calibration_rate": calibration_rate,
         "calibration_alert_count": calibration_alerts,
         "calibration_row_count": len(calibration_rows),
+        "calibration_group_diagnostics": group_diagnostics,
         "fit_row_count": len(fit_rows),
         "selection_row_count": len(selection_rows),
         "refit_row_count": len(final_rows),
@@ -218,6 +258,8 @@ def build_lens_package(
         "calibration_end": max(row.window_end for row in calibration_rows).isoformat(),
         "source_fingerprint": source_fingerprint,
         "model": encoded,
+        "fit_diagnostics": dict(selected.fit_diagnostics(model))
+        if callable(getattr(selected, "fit_diagnostics", None)) else {},
     }
     package_sha256 = hashlib.sha256(_canonical_json(manifest).encode()).hexdigest()
     manifest["package_sha256"] = package_sha256
@@ -253,6 +295,8 @@ def load_lens_package(path: str | Path, candidates: Sequence[LensBuilderCandidat
         raise KeyError(f"candidate library does not provide {manifest['candidate_ref']!r}") from error
     if list(candidate.feature_names) != manifest["feature_schema"]:
         raise ValueError("candidate feature schema differs from the saved lens package")
+    _feature_schema(tuple(candidate.feature_names), manifest.get("feature_metadata"),
+                    require_complete=bool(manifest.get("feature_metadata_complete", False)))
     model = candidate.decode(manifest["model"])
     return FittedLensPackage(candidate, model, manifest)
 
@@ -306,6 +350,30 @@ def _rows_digest(rows: Sequence[EventWindowFeatures]) -> str:
         "cohort": row.cohort,
     } for row in rows]
     return hashlib.sha256(_canonical_json(records).encode()).hexdigest()
+
+
+def _feature_schema(names: tuple[str, ...], metadata: Sequence[Mapping[str, str]] | None,
+                    *, require_complete: bool = False
+                    ) -> list[dict[str, str]]:
+    """Validate portable feature semantics while keeping domain meanings out of core."""
+    if metadata is None:
+        return [{"name": name, "label": name, "unit": "unspecified", "description": "",
+                 "source_recipe": ""} for name in names]
+    result = []
+    for item in metadata:
+        if set(item) - {"name", "label", "unit", "description", "source_recipe"}:
+            raise ValueError("feature metadata may contain only name, label, unit, description, source_recipe")
+        if not all(isinstance(item.get(key, ""), str) for key in item):
+            raise ValueError("feature metadata fields must be strings")
+        result.append({key: str(item.get(key, "")) for key in
+                       ("name", "label", "unit", "description", "source_recipe")})
+    if tuple(item["name"] for item in result) != names:
+        raise ValueError("feature metadata names and order must match the candidate schema")
+    if require_complete and any(not item["label"].strip() or not item["unit"].strip()
+           or not item["description"].strip()
+           or not item["source_recipe"].strip() for item in result):
+        raise ValueError("each feature needs a label, unit, plain-language description, and source recipe")
+    return result
 
 
 def _canonical_json(value: Any) -> str:

@@ -41,6 +41,14 @@ that `amount` means money, that a `subject` is an account, or how records were
 read. Evidence IDs cannot be reused across fit, selection, and calibration
 partitions. Those partitions must progress forward by window end.
 
+Feature meaning belongs to the application adapter but must travel with the
+versioned package. Pass `feature_metadata` in the same order as the candidate
+schema, with `name`, `unit`, a plain-language `description`, and a `source_recipe`
+that explains how real source fields became the feature, and a human-readable
+`label` distinct from the programmatic feature name. Packages built by older
+callers without metadata remain loadable but are marked incomplete; a review UI
+should make that visible rather than inventing descriptions.
+
 ## Candidate contract
 
 An application supplies one or more candidate objects that implement
@@ -80,11 +88,33 @@ weekly work rather than individual points, keep that grouping and budget policy
 in the application layer; a point threshold and a queue cap are separate
 decisions.
 
+The package also records actual calibration alert counts and rates by
+`EventWindowFeatures.cohort`, with denominators and a configurable warning when
+a sufficiently large cohort materially exceeds the pooled target. This is a
+diagnostic only: REFLEX does not force equal group rates or adjust thresholds
+per group automatically.
+
 The package records its feature schema, candidate/provider reference,
 selection metric and results, threshold, calibration count, evidence digests,
 time boundaries, source fingerprint, and JSON model parameters. A SHA-256
 digest versions the package and detects edits. Loading requires the application
 to supply the candidate implementation library:
+
+Candidate explanations may include a `feature_contributions` mapping when the
+scoring method supports a well-defined attribution. The package carries those
+details into observations alongside feature metadata. Contributors must state
+what is being decomposed; a score contribution is not automatically causal or
+a probability. Candidate fit diagnostics can persist explicit decisions such
+as zero-spread handling.
+
+`reflex.review.build_lens_review_report(package, observations)` builds the
+shared evidence-first JSON review report, including source fingerprint, split
+boundaries, candidate selection, fit/calibration decisions, group denominators,
+actual replay rates, score drivers and flagged/unflagged examples. It sorts
+observations deterministically and rejects observations from another package
+digest. `VerdictLedger` records a reviewer decision and rationale against the
+exact observation, Lens version and package digest; those verdicts are evidence
+for later evaluation, not implicit fitting labels or automatic policy changes.
 
 ```python
 package = load_lens_package("lens.json", candidates=application_candidates)

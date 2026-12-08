@@ -68,6 +68,13 @@ def test_both_profiles_fit_candidates_calibrate_replay_and_persist(session, tmp_
     assert all(example["result"]["evidence"] for example in session.replay["examples"])
     # The same proposed review rate controls calibration for both domain adapters.
     assert session.package.manifest["calibration_rate"] == .2
+    assert session.package.manifest["feature_metadata_complete"] is True
+    assert session.package.manifest["feature_metadata"][0]["description"]
+    assert session.package.manifest["feature_metadata"][0]["label"]
+    assert session.package.manifest["fit_diagnostics"]["zero_spread_decision"] != ""
+    assert session.package.manifest["calibration_group_diagnostics"][0]["row_count"] == 5
+    assert session.replay["review_report"]["lens"]["package_sha256"] == session.package.manifest["package_sha256"]
+    assert session.replay["review_report"]["replay"]["observation_count"] == len(session.events)
     assert session.package.manifest["fit_row_count"] + session.package.manifest["selection_row_count"] + session.package.manifest["calibration_row_count"] == 25
 
     with pytest.raises(ValueError, match="approval"):
@@ -82,6 +89,7 @@ def test_both_profiles_fit_candidates_calibrate_replay_and_persist(session, tmp_
     result = restored.score_new(session.events[18])
     assert result["review_only"] and result["action"] in {"review", "record"}
     assert result["evidence"] == [session.events[18]["event_id"]]
+    assert result["feature_contributions"]["review_signal"] == result["score"]
 
 
 def test_refinement_retrains_and_reapproval_is_explicit(session, tmp_path):
@@ -95,6 +103,22 @@ def test_refinement_retrains_and_reapproval_is_explicit(session, tmp_path):
         session.score_new(session.events[-1])
     saved_path = session.approve(tmp_path / f"{domain}.json")
     assert BuilderSession.load_approved(saved_path).approved
+
+
+def test_builder_requires_an_explicit_zero_spread_choice():
+    session = BuilderSession()
+    events = sample_events("payment-exception")
+    for event in events:
+        event["attributes"]["amount"] = 100
+    session.events = events
+    args = {"domain": "payment-exception", "goal": "Review unusually high payments",
+            "rationale": "Constant training values need a human scale decision",
+            "source_field": "amount", "review_rate": .2}
+    with pytest.raises(ValueError, match="zero training spread"):
+        session.propose(**args)
+    session.propose(**args, zero_spread_policy="unit_scale")
+    assert session.spec.zero_spread_policy == "unit_scale"
+    assert session.package.manifest["fit_diagnostics"]["zero_spread_decision"] == "explicit_unit_scale"
 
 
 def test_unsupported_domains_and_bad_training_samples_are_rejected(session):
