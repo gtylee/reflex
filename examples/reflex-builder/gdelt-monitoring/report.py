@@ -101,13 +101,12 @@ def make_report(events, observed, profile: dict, replay: dict, ontology: dict) -
     audit["bau"] = bau_display(replay,observed)
     audit["time_series_playbook"] = method_plan(audit)
     summary = ReviewSummary(
-        purpose="Find publishers with mostly economics-tagged coverage in one 15-minute GDELT release.",
-        finding=(f"{marked} publisher{'s' if marked!=1 else ''} crossed the majority rule. "
-                 "Sparse publishers: not assessed, not negative results."),
+        purpose="Find publishers mainly covering economics in one GDELT release.",
+        finding="Sparse publishers were not assessed, not negative results.",
         normal="Fixed illustrative majority rule: over half tagged economics. There is no historical baseline.",
         example=example_text + " " + normal_text,
-        action="Check the news topics and tagging; record a human judgement.",
-        limit="This is coverage metadata, not the probability of an economic event. No forecast.",
+        action="Check topics and tags; record your judgement.",
+        limit="Coverage tags are not the probability of an economic event. No forecast.",
     )
     context = ReviewDisplayContext(
         title="Which publishers focused on economics?",
@@ -115,7 +114,7 @@ def make_report(events, observed, profile: dict, replay: dict, ontology: dict) -
                  f"{len(events)-total} were too sparse: not assessed, not negative results."),
         item_plural="assessed publisher captures", item_singular="publisher capture",
         normal_explanation=example_text + " " + normal_text + " There is no historical baseline.",
-        reviewer_action="Check the news topics and tagging; record a human judgement.",
+        reviewer_action="Check topics and tags; record your judgement.",
         caveat="Fixed illustrative majority rule, not the probability of an economic event. No forecast or automatic action.",
         review_intent="rule_review", reference_kind="same_capture", quick_summary=summary,
         group_labels={key:key for key in groups},

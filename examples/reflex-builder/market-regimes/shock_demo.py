@@ -274,10 +274,10 @@ def _display(report):
     example=(f'{incident["series"]}: peak {incident["peak_rv_bps"]:.1f} bp '
              f'(up to {incident["peak_ratio"]:.1f}× its recent reference).') if incident else ""
     summary=ReviewSummary(
-        purpose="Check completed BTC/USDT and EUR/USD hours for repeated unusually large price swings.",
+        purpose="Review completed BTC/USDT and EUR/USD hours for persistent price swings.",
         finding=findings,
-        normal="Compared with the previous 48 eligible completed hours.", example=example,
-        action="Check price path, minute-data coverage and relevant news.",
+        normal="Reference: previous 48 eligible completed hours.", example=example,
+        action="Check prices, data coverage and news.",
         limit="Historical review only: no prediction, trading or known regime labels.",
     )
     return ReviewDisplayContext(title="When did unusually large price swings persist?",
