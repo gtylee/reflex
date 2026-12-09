@@ -2,11 +2,12 @@
 
 This is an illustrative application, not a deployed service.
 Copy this entire directory into a fresh standalone project. Its local
-`src/reflex/core` and `src/reflex/contracts` directories are byte-identical
-canonical source at the revision pinned in `src/reflex/_vendor_manifest.json`.
-The lightweight package root deliberately omits the full framework and its
-runtime/experiment imports. No separately installed REFLEX or repository is
-needed. Install declared numerical libraries in a clean virtual environment; never
+`src/reflex` package contains byte-identical canonical core/contracts,
+source profiling, typed ontology discovery, ontology lifecycle, function
+registry and local Reaction runtime source at the pinned revision in
+`src/reflex/_vendor_manifest.json`. The lightweight package root imports no
+external provider, connector or dataset experiments. No separately installed
+REFLEX or repository is needed. Install declared numerical libraries in a clean virtual environment; never
 resolve an existing editable REFLEX install in place of the local source.
 Replace the demo adapter, feature/observation logic, offline selection/calibration,
 semantic manifest and presentation with a measured dataset-specific application.
@@ -98,8 +99,8 @@ python3 assets/vendor_core.py --repo /path/to/ELOPS --revision <reviewed-commit>
 
 A refresh reads committed files, not working tree changes; repeat verification
 and application tests, inspect upstream diffs, and approve new artifact versions
-before serving. Copy refuses a digest divergence. The manifest records the
-canonical commit and SHA-256 of each copied file; the generated app also checks
+before serving. Copy refuses a digest divergence. The manifest records the canonical commit, exact source paths, ontology import closure,
+optional excluded compatibility paths and SHA-256 of each copied file; the generated app also checks
 these digests and binds them to artifact approval. The upstream pinned tree has
 no LICENSE/COPYING file; this copy grants no new license or redistribution rights.
 
@@ -107,11 +108,81 @@ Canonical modules that deliberately provide deprecated compatibility aliases
 (`core.evaluation`, `core.synthetic`, `core.ingestion`, and legacy names in
 `core.features` / `core.lenses`) are preserved byte-for-byte but their optional
 experiment-specific aliases are not supported here. Use the documented generic
-interfaces; do not import `reflex.experiments` data or models. Full canonical
-Reaction graph execution, source ontology discovery modules outside core/contracts,
-LLM integrations, connector runtimes and deployment are not bundled. The local
-adapter restricts Reaction definitions to one Lens node with zero external
-permissions; it records canonical PolicyDecision routing as a local queue.
+interfaces; do not import `reflex.experiments` data or models. The canonical
+`chat_providers` dependency is included for source integrity; the legacy
+`create_chat_provider("deterministic"/"ollama")` Builder shortcut, original
+framework ontology CLI's dataset-specific stream demo, Auto Ontology demo
+bridge, and connector/deployment packages are intentionally excluded.
+The canonical `FunctionRegistry` and local `ReactionRuntime` are bundled for
+ontology lifecycle validation. They do not replace the standalone atomic
+JSONL intake adapter, which restricts its serving Reaction to one Lens node
+with zero external permissions and records canonical PolicyDecision routing
+as a local queue. External provider functions are not invoked by the
+standalone offline workflow or BAU. No new third-party dependencies were
+required for this ontology closure.
+
+The expanded source manifest and implementation digest intentionally change
+approval identity. Re-run analysis and explicitly review/approve the new
+artifact and its migration before serving; do not reuse an older approval
+file or migrate its state automatically.
+
+## Local ontology discovery and review
+
+Use the real deterministic source profiler on unfamiliar raw input before
+choosing any feature recipe or model. The copied app supplies these canonical
+functions and a thin offline CLI; no separate framework install, model call,
+or network access is needed:
+
+```sh
+# Repeat one workspace/dataset identity for subsequent commands.
+python -m standalone_monitor.ontology --workspace source-review --dataset-id example profile raw/stations.csv raw/readings.jsonl --sample-limit 5000 > profile.json
+
+# Inspect the exact typed proposal schema instead of inventing a new format.
+python - <<'PYTHON'
+import json
+from reflex.ontology_discovery import OntologyProposal
+print(json.dumps(OntologyProposal.model_json_schema(), indent=2))
+PYTHON
+```
+
+`profile.json` and `source-review/current-profile.json` contain actual
+sampled types, null/distinct counts, key candidates, timestamp/unit evidence,
+fingerprints and relationship hypotheses with measured overlap, uniqueness and
+cardinality. Canonical `reflex.ontology_sources.profile_sources` supports
+CSV, TSV, JSON, JSONL and SQLite/DB. `materialize_hypothesis(bundle, id)`
+returns matching sampled rows only; a bounded overlap, even alongside a
+database foreign key, does not establish the business meaning of a relationship.
+Use `reflex.ontology_discovery.profile_summary(bundle.catalog)` for the
+value-free metadata projection when authoring. Source paths and raw values
+must remain local unless separately authorized.
+
+The design-time agent or human writes `proposal.json` using exact measured
+table/column/hypothesis IDs and the typed schema above. Record the proposed
+meaning/evidence of every mapped field. Derived measures must list actual
+mapped columns and use plain-language formula descriptions, not executable
+code; unresolved semantic questions must be clarified before staging. The
+offline CLI submits this explicitly authored file to the **canonical**
+`OntologyLifecycle.stage`/typed proposal validation with a local
+file adapter, not an AI-generated or automatically trusted ontology.
+
+```sh
+python -m standalone_monitor.ontology --workspace source-review --dataset-id example stage proposal.json --goal "Review unusual station readings"
+# Use the actual candidate_id printed by stage:
+python -m standalone_monitor.ontology --workspace source-review --dataset-id example replay <candidate_id>
+# After the reviewer has inspected source, mapping, join evidence and replay:
+python -m standalone_monitor.ontology --workspace source-review --dataset-id example approve <candidate_id>
+python -m standalone_monitor.ontology --workspace source-review --dataset-id example status
+```
+
+Unknown fields or invented relationships fail closed. The candidate is bound
+to the measured source/schema/ontology digest and is not active until
+dependent fields/relationships have replayed and the reviewer explicitly
+approves it. A changed source requires a fresh profile and review; changed
+proposal bytes cannot reuse an earlier authoring result. Persisted candidates
+are in `source-review/candidates/`. The workspace records local lifecycle
+evidence, not a monitor serving approval; build and validate the actual
+dataset-specific Lens/threshold separately with the normal analysis, replay
+and BAU paths.
 
 The richer synthetic shipping example creates completed shipments by carrier
 and genuinely uses the canonical `EventWindowFeatures` and `build_lens_package`
@@ -133,7 +204,8 @@ python -m standalone_monitor --example shipping report shipping-example/state.db
 ```
 
 The test suite verifies canonical source paths and all copied modules import,
-full receipt parity with offline predictions, an independently calculated
+multitable CSV/JSONL and SQLite discovery, measured joins, local mapping rejection,
+dependent ontology replay and approval, source-change invalidation, full receipt parity with offline predictions, an independently calculated
 strict threshold against carrier medians, schema validation and a no-external-
 permissions gate. Source and model approval are local trust controls, not
 sandboxing; use trusted local Lens code and explicitly reviewed artifacts.

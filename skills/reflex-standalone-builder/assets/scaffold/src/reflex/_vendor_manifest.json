@@ -2,10 +2,49 @@
   "source_commit": "e39e66bf3466162c2c23fa48026fa331cd3143a2",
   "source_paths": [
     "src/reflex/core",
-    "src/reflex/contracts"
+    "src/reflex/contracts",
+    "src/reflex/ontology_sources.py",
+    "src/reflex/ontology_discovery.py",
+    "src/reflex/ontology_lifecycle.py",
+    "src/reflex/chat_providers.py",
+    "src/reflex/registry.py",
+    "src/reflex/runtime.py"
+  ],
+  "ontology_local_dependencies": {
+    "ontology_sources.py": [],
+    "ontology_discovery.py": [
+      "ontology_sources.py",
+      "chat_providers.py"
+    ],
+    "ontology_lifecycle.py": [
+      "ontology_sources.py",
+      "ontology_discovery.py",
+      "chat_providers.py",
+      "registry.py",
+      "runtime.py",
+      "core",
+      "contracts"
+    ],
+    "chat_providers.py": [],
+    "registry.py": [
+      "core",
+      "contracts"
+    ],
+    "runtime.py": [
+      "registry.py",
+      "core",
+      "contracts"
+    ]
+  },
+  "optional_exclusions": [
+    "core legacy experiment aliases (not generic core interfaces)",
+    "chat_providers.create_chat_provider('deterministic'/'ollama') (legacy Builder)",
+    "ontology_cli and its dataset-specific stream-demo route (standalone supplies a local CLI)",
+    "auto_ontology_bridge optional example integration"
   ],
   "license_note": "No LICENSE/COPYING found in pinned repository; no new license granted.",
   "files": {
+    "chat_providers.py": "08d3998dbf13a93bd24adbdd3b7a6f3694879f6af2797996bd8003233876d630",
     "contracts/__init__.py": "6262ca0ca06b3d4bdad5fc9238cf96bfb5ce49e162ede35a33b8e3e0a9fb435e",
     "contracts/reactions.py": "2db469bf2c07296dbc19202e454d53fe377c4abc098f0a39fb344423df692b7b",
     "contracts/schemas.py": "8a6d250b44a7fc42f8cdd42e78f9a1d54c4d4d740e8b2addd874e60684a9d2f4",
@@ -25,6 +64,11 @@
     "core/models/policy.py": "cd735c8ef07e15d6e9a00add04d7b4458ea10e2726d957cda2692e8cccb934a1",
     "core/policy.py": "b226283e05201212c43653b47769432c91970ab7e899840a949180d3ad12d67f",
     "core/storage.py": "84f4c87b92640a9c09e69eb9a0a59f6bac6ec97c324cc462b41c5ec2faeb68ab",
-    "core/synthetic.py": "e084c94111eca2b15f8a8389b2772aa42b93b9d807e9d2aee73cb8f922cfc362"
+    "core/synthetic.py": "e084c94111eca2b15f8a8389b2772aa42b93b9d807e9d2aee73cb8f922cfc362",
+    "ontology_discovery.py": "ef9e902816291e575d9335b8b2c1db7f1c97dbe19032514fea804f260985e715",
+    "ontology_lifecycle.py": "b10e0ebe2631990e2f7c1d845987a190808602c84c3428549c9f9d99f7c3879e",
+    "ontology_sources.py": "668f0ee66a19d478a6ee643d1e3ae9bb0d7684c5bf966e2bbd4a6e975ceeae16",
+    "registry.py": "37c7345f9dab41f77512aa1fdf4267ae0bb67c60e460e51347fb85bb76d7ac0f",
+    "runtime.py": "5d78f35b78cfbcf93fe17ffc5436ca2116653dac52dc7efdd5a1ede8fbdd8f68"
   }
 }

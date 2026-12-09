@@ -53,17 +53,22 @@ class Limits:
             raise ValueError("limits must be positive integers")
 
 
-def implementation(lens: Lens) -> dict:
-    # Bind the reviewed runtime and Lens module, not merely a friendly version label.
+def verified_reflex_bundle() -> dict:
+    """Check every pinned canonical file; bind the wrapper root too."""
     vendored_root = Path(__file__).resolve().parent.parent / "reflex"
     sources = {str(p.relative_to(vendored_root)): digest(p.read_bytes())
                for p in sorted(vendored_root.rglob("*.py"))}
     manifest = json.loads((vendored_root / "_vendor_manifest.json").read_bytes())
-    if {k:v for k,v in sources.items() if k.startswith(("core/", "contracts/"))} != manifest["files"]:
+    if {k:v for k,v in sources.items() if k != "__init__.py"} != manifest["files"]:
         raise ValueError("vendored canonical source diverges from pinned manifest")
+    return {"reflex_source_bundle": digest(canonical(sources)),
+            "vendor_manifest": digest((vendored_root / "_vendor_manifest.json").read_bytes())}
+
+
+def implementation(lens: Lens) -> dict:
+    # Bind the reviewed runtime and Lens module, not merely a friendly version label.
     return {"runtime": digest(Path(__file__).read_bytes()),
-            "canonical_core_contracts": digest(canonical(sources)),
-            "vendor_manifest": digest((vendored_root / "_vendor_manifest.json").read_bytes()),
+            **verified_reflex_bundle(),
             "lens_module": digest(Path(inspect.getfile(type(lens))).read_bytes())}
 
 

@@ -1,6 +1,6 @@
 # Portable monitoring application contract
 
-Use ordinary Python (or another language requested by the user), pinned or declared dependencies, and a local durable store such as SQLite. Choose complexity to fit data scale. The skill itself should be sufficient to generate the project: no runtime dependency on the source REFLEX repository, its examples, templates, or private paths. Copy the bundled, pinned canonical core/contracts source instead of regenerating those primitives; generated domain adapters import canonical models from the local vendored `reflex` package. Do not use package imports that requisition another monitoring framework. Standard numerical/ML libraries may be used when justified.
+Use ordinary Python (or another language requested by the user), pinned or declared dependencies, and a local durable store such as SQLite. Choose complexity to fit data scale. The skill itself should be sufficient to generate the project: no runtime dependency on the source REFLEX repository, its examples, templates, or private paths. Copy the bundled pinned core/contracts and generic ontology source/discovery/lifecycle/registry/runtime closure instead of regenerating those primitives; generated domain adapters import canonical models and profiling/mapping functions from the local vendored `reflex` package. Do not use package imports that requisition another monitoring framework. Standard numerical/ML libraries may be used when justified.
 
 ## Suggested project layout and command surface
 
@@ -13,7 +13,7 @@ generated-project/
     cli.py                       # profile, analyse, replay, poll, report, feedback
     contracts.py                 # typed records, observation, artifact, receipt
     source.py                    # source-specific adapter and schema validation
-    ontology.py                  # physical profile and semantic proposals
+    ontology.py                  # thin local CLI for canonical profile/proposal lifecycle
     features.py                  # shared causal transformations / keyed state
     candidates.py                # fit, score, explain, persist
     decision.py                  # threshold, incident grouping, queue policy

@@ -1,6 +1,6 @@
-"""Vendored REFLEX core and contracts (standalone subset).
+"""Vendored canonical REFLEX core, ontology and contract source.
 
-Canonical source lives in core/ and contracts/. This lightweight package root
-does not import the full framework runtime, external actions or experiments.
+This lightweight root imports no external provider, connector or experiment.
+The generic source discovery and lifecycle are available explicitly.
 """
-__version__ = "0.2.0"
+__version__ = "0.3.0"

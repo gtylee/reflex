@@ -1,4 +1,4 @@
-"""Verify local canonical source and actual canonical builder serving parity."""
+"""Verify local canonical source closure and canonical builder serving parity."""
 import hashlib
 import json
 import tempfile
@@ -19,9 +19,9 @@ class VendoredTests(unittest.TestCase):
         self.assertEqual(root, Path(__file__).resolve().parents[1]/"src"/"reflex")
         manifest = json.loads((root/"_vendor_manifest.json").read_bytes())
         actual = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-                  for folder in ("core", "contracts") for p in (root/folder).rglob("*.py")}
+                  for p in root.rglob("*.py") if p != root / "__init__.py"}
         self.assertEqual(actual, manifest["files"])
-        # Import all core/contract modules; legacy dataset aliases are not requested.
+        # Import all vendored modules; legacy dataset aliases are not requested.
         import importlib
         for name in actual:
             module = name.removesuffix(".py").replace("/",".").removesuffix(".__init__")
