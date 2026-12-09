@@ -1,6 +1,6 @@
 # Lens semantics and cost examples
 
-**Explain before technical detail.** Every rule, statistic or ML Lens must open with the actual business question, what one item represents, how each feature maps to real-world evidence, one observed-versus-normal example, why a reviewer should care, and what to do. Explain score/cutoff and algorithm in everyday language before the formula. Keep unknown semantics explicitly unknown. Apply the [human-context playbook](human-context-playbook.md) at each stage.
+**Explain before technical detail.** Every rule, statistic or ML Lens must open with the actual business question, what one item represents, how each feature maps to real-world evidence, one observed-versus-normal example, why a reviewer should care, and what to do. Explain score/cutoff and algorithm in everyday language before the formula. Keep unknown semantics explicitly unknown. Apply the [human-context playbook](human-context-playbook.md) at each stage. The [standard runbook](standard-runbook.md) requires the full applicable candidate tournament and a measured selection decision; retain candidate outcomes, not only the winner.
 
 Use these as adaptable examples, not a fixed schema. The author should retain the reviewed specification as an application-owned document alongside the fitted artifact, with version and digest references. Keep executable candidate code, approval and scoring semantics aligned. A reviewer should be able to reproduce the decision from the described inputs, model state and threshold.
 

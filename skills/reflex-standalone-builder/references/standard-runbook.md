@@ -1,0 +1,161 @@
+# Standard REFLEX runbook: raw data to a working checker
+
+This is the default recipe for both the repository builder and the
+standalone application builder. The user need not know the data or the
+maths. Begin with the [human-context playbook](human-context-playbook.md);
+explain each stage in familiar terms, using real examples, counts and
+units. Do not ask the user to decide which model to use.
+
+## 1. Understand the data and the business question
+
+Profile the actual source before looking at labels or the answer.
+Show what a record means, dates, counts, units, examples, missing
+information and relationships. Separate measured facts from hypotheses.
+Propose two or three supported business questions when the user has not
+picked one. Choose a bounded, reversible first question and explain why
+it helps. Ask only focused questions for semantics that materially alter
+the decision. Keep provisional meanings visible.
+
+## 2. Define what one reviewable item is
+
+Compare plausible raw-record, causal window, completed-case and incident
+representations where relevant. Identify the physical source, subject,
+event/effective/availability timestamps, features, native units, direction
+of interest, expected behaviour, evidence and desired review action.
+Freeze usable information available at the decision time; prohibit
+future-outcome or label leakage. Agree practical review capacity and
+what a missed problem costs. Do not claim that data contains a signal
+it cannot contain.
+
+## 3. Design the experiment BEFORE fitting
+
+Separate chronological development, candidate-selection, calibration and
+untouched holdout periods; group simultaneous observations and preserve
+past-only windows/relationships. Use rolling or blocked folds for
+candidate selection inside development. If time is not inherently
+ordered, use a defensible grouped split that prevents related records
+leaking. Record row/item/incident counts and support at every boundary.
+Choose the *same* target, grain-aware matching rule, metric, decision
+timing and reviewer workload across candidates, with explicit mapping
+when comparing different representations. Do not use holdout results
+to choose method, feature, threshold or policy.
+
+## 4. Run a broad champion/challenger tournament
+
+**Try every applicable method family, not just the first one that looks
+good.** Inventory candidates before fitting. Execute every technically
+and economically plausible family using at least one sensible
+configuration, small bounded variants where worthwhile, and inexpensive
+defaults. If a method genuinely does not apply, lacks required
+information/support, or cannot run within a stated resource budget,
+mark it *not applicable* or *not run* with the specific reason and
+material consequence. Do not label an unexecuted method as worse.
+Do not skip a feasible challenger because the first baseline looks
+satisfactory. Distinguish measured one-time fitting/selection costs
+from recurring scoring/state costs. Do not use complexity merely
+because it was tried.
+
+### Candidate inventory (adapt configurations to the actual question)
+
+| Family | Candidate(s) to compare when relevant | What it looks for in ordinary words |
+| --- | --- | --- |
+| Rule / exact checks | SQL/predicate, bounds, join/reconciliation, missing/stale/duplicate records, counts and rates | A clearly defined process or data-quality issue |
+| Pooled robust statistics | Median/MAD or IQR, percentiles, z-score when justified, simple residual | A value unusually far from the usual values |
+| Conditional/peer reference | Keyed/segmented baselines, pooled fallback, regression/context adjustment | Unusual compared with genuinely similar items |
+| Peer grouping | K-means, Gaussian mixture, density-based clustering (e.g. DBSCAN/HDBSCAN), no-clustering control | Whether meaningful groups reveal different normal behaviours |
+| Multivariate anomaly score | Robust covariance/regularized distance where supported, Isolation Forest, LOF | An unusual combination even when individual fields look ordinary |
+| Reconstruction or representation | PCA/residual, lightweight autoencoder if adequate data, feature or sequence representation | Does the combination resemble patterns learned from earlier data? |
+| Temporal context | Rolling robust/seasonal baseline, EWMA, lagged residual/volatility ratio, simple forecast benchmark | Is something surprising given what happened before? |
+| Forecast alternatives | Naive persistence/seasonal, statistical autoregression/volatility (e.g. HAR where appropriate), regression/ML if justified | Which method most reliably predicts the stated future quantity? |
+| Change/episode | CUSUM/change-point, sustained threshold/hysteresis, regime candidate such as HMM when justified | Has behaviour changed and stayed different? |
+| Sequence/relational | Counts/transition/rework/aggregates, rough-path signatures or appropriate sequence learner; compare simple causal representation | A subtle pattern across events or linked entities |
+| Supervised | Simple interpretable logistic/tree baseline and appropriate challenger if independently available development labels | Which already-known outcomes can be predicted from information available at decision time? |
+
+This inventory is not a demand to run unrelated models: e.g. an exact
+duplicate check needs no autoencoder, a static data table need not
+have a forecast, and a time series with insufficient history cannot
+support a seasonal model. All plausible options must nevertheless be
+actually tested, including simple alternatives and no-clustering.
+Label unavailable families explicitly. In high-dimensional or large data,
+subsample/limit training fairly and validate on equivalent chronological
+selection slices. A moderate fit-phase experiment is worthwhile; BAU
+must remain cheap, deterministic and bounded.
+
+## 5. Make a fair comparison and select on evidence
+
+On the *same* selection data, compare relevant representations and
+models, not their names. Report a candidate table with executed status,
+feature/grain/context, decision and score meaning, metric and units,
+actual outcome counts or unlabeled proxy, alert/incident workload at
+comparable operating points, support/group tails, false-positive and
+missed-event evidence (where labels exist), fit time, scoring throughput,
+p95 latency, state/retention and dependency cost. Supply observed and
+comparable unflagged examples for the leading candidates. Explain the
+actual result in business terms. Show quantitative improvement and
+whether it is material, not a cosmetic ranking.
+
+For unlabeled data, distinguish proxy fit/reconstruction error from
+detection quality; report workload stability and disagreements, and
+request review evidence if ranking cannot be resolved. Never invent
+precision/recall. For label-backed comparison use the agreed grain,
+both window and episode metrics where appropriate, detection delay,
+workload, missed-event cost and coverage/abstentions. Compare defensible
+threshold choices on frozen scores; do not test unseen holdout repeatedly.
+
+Choose the cheapest reliable candidate on the measured
+quality/workload/cost frontier, not always the simplest or most complex.
+If no candidate meets the requirements, say so and leave review use
+unapproved. Record why each challenger lost or was excluded and
+what would justify revisiting it. Explain the choice in plain language:
+"we tried A, B and C; B finds more useful cases for the same queue size;
+C was slower without measurable improvement."
+
+## 6. Freeze, calibrate and test once
+
+Refit selected candidate on allowed development data if predeclared;
+freeze actual feature recipe, fitted score, assumptions/units, source
+mapping, model and input artifact digests. Calibrate cutoff and tie rule
+on a later separate slice, record group rates, zero spread and fallback/
+abstention, and translate alternatives into human workload. Save
+untouched holdout predictions before opening labels, compare against
+the specified decision and disclose remaining uncertainty. Any post-holdout
+revision is a new candidate requiring a new untouched holdout.
+
+## 7. Build the actual reusable checker
+
+Generate shared typed source adapter, feature logic, semantic manifest,
+frozen Lens and policy, review-only Reaction and receipt-producing report.
+Build **analysis, historical replay and BAU** as three entrypoints over
+the same approved executable logic. Keep deterministic runtime and
+bounded state, no per-event LLM inference. Preserve original evidence
+IDs and the candidate tournament table, not just the winning model.
+
+## 8. Demonstrate and explain the day-to-day process
+
+Replay held-back real arrivals in bounded batches; show an actual record
+moving from source to meaning/features to score/review queue. Demonstrate
+duplicate, late/incomplete input, restart/retry, changed schema and a
+paused approval; compare with an independent batch reference. Make
+cursor, status, volume, expected next event and human action clear.
+Playback is recorded, not live. Confirm no external action or deployment
+without explicit authorization.
+
+## 9. Deliver a human-ready report and handoff
+
+Lead with the business question, what the data represents, measured
+finding, familiar-unit examples, reviewer workload/action and one
+limitation. Every chart/tab/approval explains its own data and why
+it matters. Include graphical ontology, candidate tournament and cost
+frontier, model math in expandable details, threshold tradeoffs, actual
+flag/unflagged examples and BAU receipts. Retain exact lineage and
+reproducible commands. Real lay-reader understanding remains an explicit
+acceptance gate; do not substitute an automated check for a human.
+
+## 10. Learn from review without silently changing production
+
+Persist review verdict linked to exact observation/version; stage revisions
+with new independent evidence, repeat the relevant tournament/calibration
+and approval, maintain the prior approved version until explicit approval.
+Measure whether the changes actually improve useful-review rate and
+reduce missed incidents at acceptable cost. Do not learn from labels that
+were reserved for final evaluation.

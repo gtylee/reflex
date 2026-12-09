@@ -1,6 +1,6 @@
 # Learnability, representation and feedback
 
-**Explain before technical detail.** Explain learnability as whether the records actually contain the clues needed for the decision. Show real examples of missing information, an observed feature, and what a reviewer can tell us. Do not ask the user to diagnose feature representation, models or labels; phrase questions in everyday business terms, retaining technical detail in audit evidence. Apply the [human-context playbook](human-context-playbook.md) at each stage.
+**Explain before technical detail.** Explain learnability as whether the records actually contain the clues needed for the decision. Show real examples of missing information, an observed feature, and what a reviewer can tell us. Do not ask the user to diagnose feature representation, models or labels; phrase questions in everyday business terms, retaining technical detail in audit evidence. Apply the [human-context playbook](human-context-playbook.md) at each stage. The [standard runbook](standard-runbook.md) requires the full applicable candidate tournament and a measured selection decision; retain candidate outcomes, not only the winner.
 
 Use this diagnostic loop when calibrated review burden is acceptable but detection quality is weak, the candidate ranking is unstable, or the expected event cannot be reliably distinguished. A weak Lens should stay unapproved; do not claim success based on a proxy or a post-hoc threshold.
 
