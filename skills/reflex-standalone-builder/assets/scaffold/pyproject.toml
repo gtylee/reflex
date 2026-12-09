@@ -4,9 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "standalone-monitor"
-version = "0.1.0"
-requires-python = ">=3.11"
-dependencies = []
+version = "0.2.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "duckdb>=1.2,<2",
+  "joblib>=1.4",
+  "numpy>=1.26",
+  "pydantic>=2.10,<3",
+  "pyarrow>=18",
+  "pytz>=2024.1",
+  "scikit-learn>=1.5,<2",
+  "torch>=2.5",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+reflex = ["_vendor_manifest.json"]

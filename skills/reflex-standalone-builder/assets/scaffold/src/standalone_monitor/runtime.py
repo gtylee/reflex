@@ -10,6 +10,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
+from reflex.contracts import ReactionDefinition, SchemaRegistry
+from reflex.core.models.events import NativeEvent, stable_id
+from reflex.core.models.lenses import LensVersion, Observation
+from reflex.core.models.policy import PolicyAction, PolicyDecision
+
 
 def canonical(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
@@ -27,24 +32,10 @@ class InvalidEvent(ValueError):
     """An individual malformed record; safe to quarantine."""
 
 
-@dataclass(frozen=True)
-class Event:
-    identity: str
-    timestamp: int  # UTC epoch seconds; normalize in adapter.
-    values: dict
-
-
-@dataclass(frozen=True)
-class Observation:
-    score: float | None
-    details: dict
-    state: dict
-
-
 class Lens(Protocol):
     name: str
-    def event(self, row: dict) -> Event: ...
-    def observe(self, event: Event, model: dict, state: dict) -> Observation: ...
+    def event(self, row: dict) -> NativeEvent: ...
+    def observe(self, event: NativeEvent, model: dict, state: dict) -> Observation: ...
 
 
 @dataclass(frozen=True)
@@ -64,7 +55,15 @@ class Limits:
 
 def implementation(lens: Lens) -> dict:
     # Bind the reviewed runtime and Lens module, not merely a friendly version label.
+    vendored_root = Path(__file__).resolve().parent.parent / "reflex"
+    sources = {str(p.relative_to(vendored_root)): digest(p.read_bytes())
+               for p in sorted(vendored_root.rglob("*.py"))}
+    manifest = json.loads((vendored_root / "_vendor_manifest.json").read_bytes())
+    if {k:v for k,v in sources.items() if k.startswith(("core/", "contracts/"))} != manifest["files"]:
+        raise ValueError("vendored canonical source diverges from pinned manifest")
     return {"runtime": digest(Path(__file__).read_bytes()),
+            "canonical_core_contracts": digest(canonical(sources)),
+            "vendor_manifest": digest((vendored_root / "_vendor_manifest.json").read_bytes()),
             "lens_module": digest(Path(inspect.getfile(type(lens))).read_bytes())}
 
 
@@ -82,23 +81,68 @@ def artifact(path: Path, approval: Path, lens: Lens) -> tuple[str, dict]:
         raise ValueError("invalid model")
     # Also verifies finiteness and JSON serializability.
     canonical(spec)
+    if "definition" in spec:
+        definition = LensVersion.model_validate(spec["definition"])
+        if definition.lens_id != lens.name or not definition.version:
+            raise ValueError("canonical LensVersion does not match artifact")
+        lens_version = definition.version
+    else:
+        from reflex.core import PACKAGE_FORMAT
+        package = spec["model"]
+        if package.get("format") != PACKAGE_FORMAT or package.get("lens_id") != lens.name:
+            raise ValueError("canonical fitted package does not match artifact")
+        lens_version = package["lens_version"]
+        if spec["threshold"] != package["threshold"] or spec.get("comparator") != package["comparator"]:
+            raise ValueError("canonical package threshold/comparator mismatch")
+    reaction = ReactionDefinition.model_validate(spec["reaction"])
+    if reaction.permissions or len(reaction.nodes) != 1 or reaction.nodes[0].function.kind != "lens":
+        raise ValueError("standalone adapter allows one local Lens node and no external permissions")
+    if reaction.nodes[0].function.function_id != lens.name or reaction.nodes[0].function.version != lens_version:
+        raise ValueError("Reaction node does not reference approved LensVersion")
+    if spec.get("comparator", ">=") not in {">", ">="}:
+        raise ValueError("unsupported comparator")
     if type(spec["threshold"]) not in (int, float):
         raise ValueError("numeric threshold required")
     return identity, spec
 
 
-def evaluate(lens: Lens, event: Event, spec: dict, state: dict, limits: Limits):
+def evaluate(lens: Lens, event: NativeEvent, spec: dict, state: dict, limits: Limits):
     observation = lens.observe(event, spec["model"], state)
-    if not isinstance(observation.state, dict) or not isinstance(observation.details, dict):
-        raise TypeError("state and details must be objects")
-    state_raw = canonical(observation.state)
+    if not isinstance(observation, Observation):
+        raise TypeError("canonical Observation required")
+    if (observation.lens_id, observation.lens_version) != (lens.name, spec["definition"]["version"] if "definition" in spec else spec["model"]["lens_version"]):
+        raise ValueError("Observation Lens version mismatch")
+    if event.event_id not in observation.supporting_event_ids or observation.window_end > event.event_time:
+        raise ValueError("observation evidence/cutoff mismatch")
+    SchemaRegistry().validate("reflex.observation@1.0", observation.as_event().payload)
+    if not isinstance(observation.value, dict):
+        raise TypeError("observation value must hold score and details")
+    score = observation.value["score"]
+    details = observation.value.get("details", observation.value)
+    if not isinstance(details, dict):
+        raise TypeError("details must be object")
+    state_raw = canonical(observation.state_snapshot)
     if len(state_raw) > limits.state_bytes:
         raise OverflowError("state limit exceeded")
-    if observation.score is not None and type(observation.score) not in (int, float):
+    if score is not None and type(score) not in (int, float):
         raise TypeError("score must be numeric or None")
-    outcome = ("abstain" if observation.score is None else
-               "review" if observation.score >= spec["threshold"] else "normal")
-    receipt = canonical({"score": observation.score, "details": observation.details, "outcome": outcome})
+    comparator = spec.get("comparator", ">=")
+    crossed = score is not None and (score > spec["threshold"] if comparator == ">" else score >= spec["threshold"])
+    if "is_anomaly" in observation.value and bool(observation.value["is_anomaly"]) != crossed:
+        raise ValueError("canonical score policy and approved comparator disagree")
+    outcome = "abstain" if score is None else "review" if crossed else "normal"
+    reaction = ReactionDefinition.model_validate(spec["reaction"])
+    decision = PolicyDecision(
+        decision_id=stable_id(observation.observation_id, reaction.reaction_id, reaction.version),
+        observation_id=observation.observation_id,
+        action={"review": PolicyAction.INVESTIGATE, "normal": PolicyAction.RECORD,
+                "abstain": PolicyAction.DEFER}[outcome],
+        reason=f"threshold {comparator}" if score is not None else "abstained",
+        policy_id=reaction.reaction_id, policy_version=reaction.version,
+        created_at=event.event_time)
+    receipt = canonical({"score": score, "details": details, "outcome": outcome,
+                         "observation": observation.model_dump(mode="json"),
+                         "decision": decision.model_dump(mode="json")})
     if len(receipt) > limits.output_bytes:
         raise OverflowError("receipt limit exceeded")
     return outcome, receipt.decode(), state_raw.decode()
@@ -208,7 +252,7 @@ class Monitor:
             if not isinstance(row, dict):
                 raise SchemaChange("expected JSON object")
             event = self.lens.event(row)
-            if not isinstance(event.identity, str) or not event.identity or type(event.timestamp) is not int:
+            if not isinstance(event, NativeEvent) or not event.event_id:
                 raise InvalidEvent("invalid identity or timestamp")
             try:
                 signature = digest(canonical(row))
@@ -220,21 +264,26 @@ class Monitor:
             return self._advance(c, raw, None, "quarantine", '{"reason":"invalid event"}')
         # Compare normalized source content without depending on JSON key order.
         prior = self.db.execute("SELECT digest FROM identities WHERE event_id=?",
-                                (event.identity,)).fetchone()
+                                (event.event_id,)).fetchone()
         if prior:
             if prior["digest"] != signature:
                 return self.pause("conflicting duplicate identity")
             return self._advance(c, raw, event, "duplicate", '{}')
-        if c["last_ts"] is not None and event.timestamp < c["last_ts"]:
-            self.db.execute("INSERT INTO identities VALUES(?,?)", (event.identity, signature))
+        if c["last_ts"] is not None and int(event.event_time.timestamp()) < c["last_ts"]:
+            self.db.execute("INSERT INTO identities VALUES(?,?)", (event.event_id, signature))
             return self._advance(c, raw, event, "quarantine", '{"reason":"late event"}')
         try:
             kind, receipt, state = evaluate(self.lens, event, self.spec, json.loads(c["state"]), self.limits)
         except OverflowError as exc:
             return self.pause(str(exc))
-        self.db.execute("INSERT INTO identities VALUES(?,?)", (event.identity, signature))
+        for evidence_id in json.loads(receipt)["observation"]["supporting_event_ids"]:
+            if evidence_id != event.event_id and not self.db.execute(
+                    "SELECT 1 FROM receipts WHERE event_id=? AND kind IN ('normal','review','abstain')",
+                    (evidence_id,)).fetchone():
+                return self.pause("observation refers to unavailable evidence")
+        self.db.execute("INSERT INTO identities VALUES(?,?)", (event.event_id, signature))
         status = self._advance(c, raw, event, kind, receipt)
-        self.db.execute("UPDATE cursor SET state=?, last_ts=? WHERE id=1", (state, event.timestamp))
+        self.db.execute("UPDATE cursor SET state=?, last_ts=? WHERE id=1", (state, int(event.event_time.timestamp())))
         if fault:
             fault()  # test hook; all writes roll back on exception
         return status
@@ -243,8 +292,8 @@ class Monitor:
         current = c["offset"]
         next_offset = current + len(raw)
         self.db.execute("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?)",
-                        (current, next_offset, self.identity, event.identity if event else None,
-                         event.timestamp if event else None, kind, payload, digest(raw)))
+                        (current, next_offset, self.identity, event.event_id if event else None,
+                         int(event.event_time.timestamp()) if event else None, kind, payload, digest(raw)))
         self.db.execute("UPDATE cursor SET offset=?, prev_start=?, prev_digest=? WHERE id=1",
                         (next_offset, current, digest(raw)))
         return "advanced"

@@ -5,8 +5,10 @@ from pathlib import Path
 
 from .demo import generate, analyze, TemperatureLens
 from .runtime import Monitor
+from . import shipping
 
 parser = argparse.ArgumentParser(description="Standalone local review-only monitor")
+parser.add_argument("--example", choices=["temperature", "shipping"], default="temperature")
 sub = parser.add_subparsers(dest="command", required=True)
 gen = sub.add_parser("generate-demo")
 gen.add_argument("directory", type=Path)
@@ -28,11 +30,12 @@ for command in ("replay", "bau", "report", "feedback"):
         p.add_argument("--reviewer-context", default="")
 args = parser.parse_args()
 if args.command == "generate-demo":
-    generate(args.directory)
+    (shipping.generate if args.example == "shipping" else generate)(args.directory)
 elif args.command == "analysis":
-    print(json.dumps(analyze(args.training, args.holdout, args.artifact), indent=2))
+    print(json.dumps((shipping.analyze if args.example == "shipping" else analyze)(args.training, args.holdout, args.artifact), indent=2))
 else:
-    monitor = Monitor(args.db, args.source, args.artifact, args.approval, TemperatureLens())
+    lens = shipping.ShippingLens(json.loads(args.artifact.read_bytes())["lens"]) if args.example == "shipping" else TemperatureLens()
+    monitor = Monitor(args.db, args.source, args.artifact, args.approval, lens)
     try:
         if args.command in ("replay", "bau"):
             print(monitor.consume(args.batch))

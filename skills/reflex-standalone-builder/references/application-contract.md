@@ -1,6 +1,6 @@
 # Portable monitoring application contract
 
-Use ordinary Python (or another language requested by the user), pinned or declared dependencies, and a local durable store such as SQLite. Choose complexity to fit data scale. The skill itself should be sufficient to generate the project: no runtime dependency on the source REFLEX repository, its examples, templates, or private paths. Do not use package imports that requisition another monitoring framework. Standard numerical/ML libraries may be used when justified.
+Use ordinary Python (or another language requested by the user), pinned or declared dependencies, and a local durable store such as SQLite. Choose complexity to fit data scale. The skill itself should be sufficient to generate the project: no runtime dependency on the source REFLEX repository, its examples, templates, or private paths. Copy the bundled, pinned canonical core/contracts source instead of regenerating those primitives; generated domain adapters import canonical models from the local vendored `reflex` package. Do not use package imports that requisition another monitoring framework. Standard numerical/ML libraries may be used when justified.
 
 ## Suggested project layout and command surface
 

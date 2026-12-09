@@ -1,0 +1,30 @@
+{
+  "source_commit": "e39e66bf3466162c2c23fa48026fa331cd3143a2",
+  "source_paths": [
+    "src/reflex/core",
+    "src/reflex/contracts"
+  ],
+  "license_note": "No LICENSE/COPYING found in pinned repository; no new license granted.",
+  "files": {
+    "contracts/__init__.py": "6262ca0ca06b3d4bdad5fc9238cf96bfb5ce49e162ede35a33b8e3e0a9fb435e",
+    "contracts/reactions.py": "2db469bf2c07296dbc19202e454d53fe377c4abc098f0a39fb344423df692b7b",
+    "contracts/schemas.py": "8a6d250b44a7fc42f8cdd42e78f9a1d54c4d4d740e8b2addd874e60684a9d2f4",
+    "core/__init__.py": "577f8fd482688d407eef3f3c8f85fba62c2346074a608d5e5ab156a7906fcc4d",
+    "core/cli.py": "7c5112d8eb9e2fb7dc6eda5036f84679d86430fe2f30233a4660f25d40240c25",
+    "core/discovery.py": "09aaabc7e9805e480a11d465cc55507e6219901cbf574a074d9fbf2923031b7d",
+    "core/evaluation.py": "11511a012d9d878ee8e4bde84f44ec19716afcd08d2a50e2cb0beb96ef474a4e",
+    "core/features.py": "c16498e53cfe365be84189c85912c74a3291e148fe7ad56f0600f163ba2e82c6",
+    "core/ingestion.py": "212ed015792e1bc0233f475e5e15ac86600d30f2f67c35488d5a42b1aa939306",
+    "core/lens_builder.py": "a1344818cefc56d4981011394ba7c4594116ae64a22d97697dffa895ea4d3007",
+    "core/lenses.py": "94af19230d9152228a4f5dcd23de6766f39fa2eacf6c71f78024e28a97c82732",
+    "core/models/__init__.py": "18555cd04edb7a3aa421702e2628e6d5d33c22f67635a0727996d8171c5df3f4",
+    "core/models/base.py": "14382e9ea819efca6da9c539b21d9f7ec148e934cbb37c132fa0aa557103506b",
+    "core/models/events.py": "c9fbc394b9d48082e9dad8e1b2b77502101d72742a4369450551ae9292679acd",
+    "core/models/features.py": "c5d3f735ca14cca62f5a412d11f00d176a68f8f1bf36046be46a074101e70644",
+    "core/models/lenses.py": "09deab223646bbaf8b24162efe2905f5d29dad5707feeb46ded0bc72412eb7b7",
+    "core/models/policy.py": "cd735c8ef07e15d6e9a00add04d7b4458ea10e2726d957cda2692e8cccb934a1",
+    "core/policy.py": "b226283e05201212c43653b47769432c91970ab7e899840a949180d3ad12d67f",
+    "core/storage.py": "84f4c87b92640a9c09e69eb9a0a59f6bac6ec97c324cc462b41c5ec2faeb68ab",
+    "core/synthetic.py": "e084c94111eca2b15f8a8389b2772aa42b93b9d807e9d2aee73cb8f922cfc362"
+  }
+}

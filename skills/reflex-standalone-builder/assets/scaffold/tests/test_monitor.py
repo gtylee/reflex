@@ -3,15 +3,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from standalone_monitor.demo import TemperatureLens, generate, analyze
-from standalone_monitor.runtime import Monitor, Limits, digest, canonical, implementation, Observation
+from standalone_monitor.demo import TemperatureLens, generate, analyze, point_observation, definition_documents
+from standalone_monitor.runtime import Monitor, Limits, digest, canonical, implementation
 
 class AccumulatorLens(TemperatureLens):
     name = "test.accumulator.1"
 
     def observe(self, event, model, state):
-        total = state.get("total", 0) + event.values["temperature"]
-        return Observation(total, {"total": total}, {"total": total})
+        total = state.get("total", 0) + event.attributes["temperature"]
+        return point_observation(self, event, total, {"total": total}, {"total": total})
 
 
 class MonitorTests(unittest.TestCase):
@@ -109,7 +109,7 @@ class MonitorTests(unittest.TestCase):
     def test_stateful_lens_and_state_limit(self):
         lens = AccumulatorLens()
         spec = {"version": 1, "lens": lens.name, "implementation": implementation(lens),
-                "model": {}, "threshold": 50}
+                "model": {}, "threshold": 50, **definition_documents(lens, ("temperature",), "sensor.measurement")}
         self.spec.write_bytes(canonical(spec))
         self.approval.write_text(digest(self.spec.read_bytes()))
         limits = Limits(state_bytes=32)
