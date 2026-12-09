@@ -1,5 +1,7 @@
 # Time-series Lens playbook
 
+**Explain before technical detail.** In every stage below, assume the user has never seen the time series or knows no statistics. Show actual time range, cadence, unit, one concrete reading/sequence and business meaning; translate forecast error, sustained change, context window, peer grouping and anomaly score into what a reviewer would see and do. Every chart must say what happened in words, not merely show a normalized score. Apply the [human-context playbook](human-context-playbook.md) at each stage.
+
 Use this when the source is an ordered sequence of measurements or events, including financial markets, sensor readings, news volumes and operational metrics. Establish the decision and temporal semantics before choosing a detector. This is a design and acceptance procedure; REFLEX's existing local listener and package builder do not yet supply a general rolling-window/forecast/regime runtime.
 
 ## 1. Choose the question, not the model
