@@ -1,0 +1,93 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from standalone_monitor.demo import TemperatureLens, generate, analyze
+from standalone_monitor.runtime import Monitor, Limits, digest
+
+class MonitorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        generate(self.root)
+        self.source = self.root / "holdout.jsonl"
+        self.spec, self.approval, self.db = [self.root / name for name in ("spec.json","approved","state.db")]
+        analyze(self.root / "training.jsonl", self.source, self.spec)
+        self.approval.write_text(digest(self.spec.read_bytes()))
+
+    def monitor(self, limits=Limits()):
+        m = Monitor(self.db, self.source, self.spec, self.approval, TemperatureLens(), limits)
+        self.addCleanup(m.close)
+        return m
+
+    def append(self, row):
+        with self.source.open("a") as f:
+            f.write(json.dumps(row) + "\n")
+
+    def kinds(self, m):
+        return [row[0] for row in m.db.execute("SELECT kind FROM receipts ORDER BY offset")]
+
+    def test_replay_batch_and_restart(self):
+        m = self.monitor()
+        self.assertEqual(m.consume(2), "batch complete")
+        offset = m.cursor()["offset"]
+        with self.assertRaises(RuntimeError):
+            m.consume(1, fault=lambda: (_ for _ in ()).throw(RuntimeError("simulated failure")))
+        self.assertEqual(m.cursor()["offset"], offset)
+        other = self.monitor()
+        other.consume()
+        # Independent reference: direct median and absolute deviations on raw values.
+        from statistics import median
+        reference = median(json.loads(r)["temperature"] for r in (self.root/"training.jsonl").read_text().splitlines())
+        expected = ["review" if abs(json.loads(r)["temperature"] - reference) >= 4 else "normal"
+                    for r in self.source.read_text().splitlines()]
+        self.assertEqual(self.kinds(other), expected)
+        self.assertEqual(other.consume(), "waiting for complete record")
+        review = other.db.execute("SELECT offset FROM receipts WHERE kind='review'").fetchone()[0]
+        other.review(review,"confirmed")
+        other.review(review,"uncertain")
+        self.assertEqual([x[0] for x in other.db.execute("SELECT revision FROM feedback ORDER BY revision")], [1,2])
+
+    def test_duplicate_conflict_late_schema_partial(self):
+        m = self.monitor()
+        m.consume()
+        row = json.loads(self.source.read_text().splitlines()[-1])
+        self.append(row)
+        self.append({"id":"late","timestamp":0,"temperature":20})
+        self.append({"id":"tie","timestamp":11,"temperature":20})
+        with self.source.open("a") as f: f.write('{"id":"partial"')
+        m.consume()
+        self.assertEqual(self.kinds(m)[-3:], ["duplicate","quarantine","normal"])
+        before = m.cursor()["offset"]
+        with self.source.open("a") as f: f.write(',"timestamp":12,"temperature":20}\n')
+        m.consume()
+        self.assertGreater(m.cursor()["offset"], before)
+        self.append({"id":row["id"],"timestamp":row["timestamp"],"temperature":99})
+        self.assertIn("conflicting", m.consume())
+        self.assertIn("conflicting", self.monitor().consume())
+
+    def test_schema_and_approval(self):
+        m = self.monitor()
+        m.consume()
+        self.append({"unrecognized":1})
+        old = m.cursor()["offset"]
+        self.assertIn("schema", m.consume())
+        self.assertEqual(m.cursor()["offset"], old)
+        self.approval.write_text("bad")
+        with self.assertRaises(ValueError): self.monitor()
+
+    def test_bounds(self):
+        m = self.monitor(Limits(records=2))
+        self.assertIn("capacity", m.consume())
+        self.assertEqual(len(self.kinds(m)), 2)
+
+    def test_revocation(self):
+        m = self.monitor()
+        self.approval.write_text("bad")
+        self.assertIn("approval invalid", m.consume())
+        self.assertEqual(len(self.kinds(m)), 0)
+
+if __name__ == "__main__":
+    unittest.main()
