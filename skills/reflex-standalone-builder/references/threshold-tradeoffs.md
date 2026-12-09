@@ -1,5 +1,7 @@
 # Precision, recall and review capacity
 
+**Explain before technical detail.** Translate threshold options into actual workload and missed-problem consequences: how many reviewed, how many known problems found or missed, what was not assessable, and the practical reason to use a particular bar. Show a concrete case near the limit and explain what would change. If labels do not exist, say true detection accuracy is unknown. Apply the [human-context playbook](human-context-playbook.md) at each stage. The [standard runbook](standard-runbook.md) requires the full applicable candidate tournament and a measured selection decision; retain candidate outcomes, not only the winner.
+
 ## Decide what counts before looking at outcomes
 Define a positive and a review unit (record, window, completed case, or grouped incident). For episodes, specify identity, time overlap, matching and deduplication rules in advance; report episode recall and first-hit delay separately from window recall and raw-record coverage. Count false-positive review cases as well as windows if flags are grouped. Do not treat unreviewed or unknown labels as negatives.
 

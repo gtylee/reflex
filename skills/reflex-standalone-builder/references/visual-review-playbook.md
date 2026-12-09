@@ -1,5 +1,7 @@
 # Visual evidence and reviewer acceptance
 
+**Explain before technical detail.** Every chart, tab, expandable technical area, review card and playback state is a standalone explanation. Title it by the business question; state what one point/item represents, actual units/denominators, reference, why it matters and what the person should do. Never assume the reader saw the overview or knows field names, cluster IDs, acronyms, scores or the data itself. Test without coaching. Apply the [human-context playbook](human-context-playbook.md) at each stage. The [standard runbook](standard-runbook.md) requires the full applicable candidate tournament and a measured selection decision; retain candidate outcomes, not only the winner.
+
 Use this when delivering a report or dashboard for a Lens. The report is a decision aid, not a promotional summary of the model. Generate charts from the frozen receipt and presentation schema, never from an LLM-written restatement of the data.
 
 ## Choose the graphic that answers the decision
