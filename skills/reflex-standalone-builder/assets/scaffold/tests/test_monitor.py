@@ -4,7 +4,15 @@ import unittest
 from pathlib import Path
 
 from standalone_monitor.demo import TemperatureLens, generate, analyze
-from standalone_monitor.runtime import Monitor, Limits, digest
+from standalone_monitor.runtime import Monitor, Limits, digest, canonical, implementation, Observation
+
+class AccumulatorLens(TemperatureLens):
+    name = "test.accumulator.1"
+
+    def observe(self, event, model, state):
+        total = state.get("total", 0) + event.values["temperature"]
+        return Observation(total, {"total": total}, {"total": total})
+
 
 class MonitorTests(unittest.TestCase):
     def setUp(self):
@@ -82,6 +90,40 @@ class MonitorTests(unittest.TestCase):
         m = self.monitor(Limits(records=2))
         self.assertIn("capacity", m.consume())
         self.assertEqual(len(self.kinds(m)), 2)
+
+    def test_stateful_lens_and_state_limit(self):
+        lens = AccumulatorLens()
+        spec = {"version": 1, "lens": lens.name, "implementation": implementation(lens),
+                "model": {}, "threshold": 50}
+        self.spec.write_bytes(canonical(spec))
+        self.approval.write_text(digest(self.spec.read_bytes()))
+        limits = Limits(state_bytes=32)
+        m = Monitor(self.db, self.source, self.spec, self.approval, lens, limits)
+        self.addCleanup(m.close)
+        m.consume(2)
+        previous = m.cursor()["state"]
+        with self.assertRaises(RuntimeError):
+            m.consume(1, fault=lambda: (_ for _ in ()).throw(RuntimeError("failure")))
+        self.assertEqual(m.cursor()["state"], previous)
+        m.consume()
+        self.assertEqual(json.loads(m.cursor()["state"]), {"total": 112})
+        self.assertEqual(self.kinds(m), ["normal","normal","review","review","review"])
+        tiny = Monitor(self.root/"tiny.db", self.source, self.spec, self.approval,
+                       lens, Limits(state_bytes=2))
+        self.addCleanup(tiny.close)
+        self.assertIn("state limit", tiny.consume())
+        self.assertEqual(tiny.cursor()["offset"], 0)
+
+    def test_changed_artifact_even_if_approved(self):
+        m = self.monitor()
+        m.consume(1)
+        spec = json.loads(self.spec.read_bytes())
+        spec["threshold"] = 17
+        self.spec.write_bytes(canonical(spec))
+        self.approval.write_text(digest(self.spec.read_bytes()))
+        self.assertIn("artifact changed", m.consume())
+        with self.assertRaises(ValueError):
+            self.monitor()
 
     def test_revocation(self):
         m = self.monitor()
