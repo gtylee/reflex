@@ -6,6 +6,7 @@ import inspect
 import json
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -53,6 +54,7 @@ class Limits:
     line_bytes: int = 64_000
     output_bytes: int = 64_000
     feedback: int = 10_000
+    feedback_text_bytes: int = 4096
     batch: int = 1_000
 
     def __post_init__(self):
@@ -123,10 +125,12 @@ class Monitor:
             state TEXT NOT NULL, paused TEXT);
         CREATE TABLE IF NOT EXISTS receipts(offset INTEGER PRIMARY KEY,
             next_offset INTEGER NOT NULL, artifact TEXT NOT NULL, event_id TEXT,
-            event_ts INTEGER, kind TEXT NOT NULL, payload TEXT NOT NULL);
+            event_ts INTEGER, kind TEXT NOT NULL, payload TEXT NOT NULL, raw_digest TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS identities(event_id TEXT PRIMARY KEY, digest TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY, receipt_offset INTEGER NOT NULL,
             artifact TEXT NOT NULL, revision INTEGER NOT NULL, disposition TEXT NOT NULL,
+            receipt_digest TEXT NOT NULL, reason TEXT NOT NULL, reviewer_context TEXT NOT NULL,
+            recorded_utc TEXT NOT NULL,
             UNIQUE(receipt_offset, revision));
         """)
         with self.db:
@@ -238,16 +242,19 @@ class Monitor:
     def _advance(self, c, raw, event, kind, payload):
         current = c["offset"]
         next_offset = current + len(raw)
-        self.db.execute("INSERT INTO receipts VALUES(?,?,?,?,?,?,?)",
+        self.db.execute("INSERT INTO receipts VALUES(?,?,?,?,?,?,?,?)",
                         (current, next_offset, self.identity, event.identity if event else None,
-                         event.timestamp if event else None, kind, payload))
+                         event.timestamp if event else None, kind, payload, digest(raw)))
         self.db.execute("UPDATE cursor SET offset=?, prev_start=?, prev_digest=? WHERE id=1",
                         (next_offset, current, digest(raw)))
         return "advanced"
 
-    def review(self, receipt_offset: int, disposition: str):
+    def review(self, receipt_offset: int, disposition: str, *, reason: str = '', reviewer_context: str = ''):
         if disposition not in {"confirmed", "dismissed", "uncertain"}:
             raise ValueError("unknown disposition")
+        if any(not isinstance(v, str) or len(v.encode()) > self.limits.feedback_text_bytes
+               for v in (reason, reviewer_context)):
+            raise ValueError("feedback text exceeds byte limit or is not text")
         self.db.execute("BEGIN IMMEDIATE")
         try:
             row = self.db.execute("SELECT * FROM receipts WHERE offset=? AND kind='review'",
@@ -258,8 +265,10 @@ class Monitor:
                 raise OverflowError("feedback capacity reached")
             revision = self.db.execute("SELECT count(*) FROM feedback WHERE receipt_offset=?",
                                        (receipt_offset,)).fetchone()[0] + 1
-            self.db.execute("INSERT INTO feedback(receipt_offset,artifact,revision,disposition) VALUES(?,?,?,?)",
-                            (receipt_offset, self.identity, revision, disposition))
+            self.db.execute("""INSERT INTO feedback(receipt_offset,artifact,revision,disposition,
+                            receipt_digest,reason,reviewer_context,recorded_utc) VALUES(?,?,?,?,?,?,?,?)""",
+                            (receipt_offset, self.identity, revision, disposition, digest(canonical(dict(row))),
+                             reason, reviewer_context, datetime.now(timezone.utc).isoformat()))
             self.db.commit()
         except BaseException:
             self.db.rollback()

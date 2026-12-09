@@ -54,9 +54,21 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.kinds(other), expected)
         self.assertEqual(other.consume(), "waiting for complete record")
         review = other.db.execute("SELECT offset FROM receipts WHERE kind='review'").fetchone()[0]
-        other.review(review,"confirmed")
-        other.review(review,"uncertain")
+        other.review(review,"confirmed", reason="measurement checked", reviewer_context="local reviewer")
+        other.review(review,"uncertain", reason="awaiting evidence")
         self.assertEqual([x[0] for x in other.db.execute("SELECT revision FROM feedback ORDER BY revision")], [1,2])
+        records = other.db.execute("SELECT * FROM feedback ORDER BY revision").fetchall()
+        receipt = other.db.execute("SELECT * FROM receipts WHERE offset=?", (review,)).fetchone()
+        self.assertEqual(records[0]["reason"], "measurement checked")
+        self.assertEqual(records[0]["reviewer_context"], "local reviewer")
+        self.assertEqual(records[1]["reason"], "awaiting evidence")
+        self.assertTrue(all(r["artifact"] == other.identity and r["receipt_digest"] == digest(canonical(dict(receipt)))
+                            and r["recorded_utc"].endswith("+00:00") for r in records))
+        with self.assertRaises(ValueError):
+            other.review(review, "confirmed", reason="x"*4097)
+        with self.assertRaises(ValueError):
+            other.review(0, "confirmed")
+        self.assertEqual(other.db.execute("SELECT count(*) FROM feedback").fetchone()[0], 2)
 
     def test_duplicate_conflict_late_schema_partial(self):
         m = self.monitor()
@@ -68,6 +80,9 @@ class MonitorTests(unittest.TestCase):
         with self.source.open("a") as f: f.write('{"id":"partial"')
         m.consume()
         self.assertEqual(self.kinds(m)[-3:], ["duplicate","quarantine","normal"])
+        raw_bytes = self.source.read_bytes()
+        for receipt in m.db.execute("SELECT * FROM receipts"):
+            self.assertEqual(receipt["raw_digest"], digest(raw_bytes[receipt["offset"]:receipt["next_offset"]]))
         before = m.cursor()["offset"]
         with self.source.open("a") as f: f.write(',"timestamp":12,"temperature":20}\n')
         m.consume()

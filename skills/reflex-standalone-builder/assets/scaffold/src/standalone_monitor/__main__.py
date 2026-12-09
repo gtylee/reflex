@@ -24,6 +24,8 @@ for command in ("replay", "bau", "report", "feedback"):
     if command == "feedback":
         p.add_argument("offset", type=int)
         p.add_argument("disposition", choices=["confirmed", "dismissed", "uncertain"])
+        p.add_argument("--reason", default="")
+        p.add_argument("--reviewer-context", default="")
 args = parser.parse_args()
 if args.command == "generate-demo":
     generate(args.directory)
@@ -35,7 +37,7 @@ else:
         if args.command in ("replay", "bau"):
             print(monitor.consume(args.batch))
         elif args.command == "feedback":
-            monitor.review(args.offset, args.disposition)
+            monitor.review(args.offset, args.disposition, reason=args.reason, reviewer_context=args.reviewer_context)
         else:
             counts = dict(monitor.db.execute("SELECT kind,count(*) FROM receipts GROUP BY kind").fetchall())
             cursor = dict(monitor.cursor())
@@ -47,10 +49,10 @@ else:
                 stream.write("<p>Artifact: " + html.escape(monitor.identity) + "</p>")
                 stream.write("<p>Cursor: " + str(cursor["offset"]) + "; pause: " +
                              html.escape(str(cursor["paused"])) + "</p>")
-                stream.write("<table><tr><th>Offset</th><th>Event</th><th>Outcome</th><th>Evidence</th></tr>")
+                stream.write("<table><tr><th>Offset</th><th>Event</th><th>Outcome</th><th>Evidence</th><th>Raw SHA-256</th></tr>")
                 for row in rows:
                     stream.write("<tr>" + "".join("<td>"+html.escape(str(row[k]))+"</td>"
-                                                 for k in ("offset", "event_id", "kind", "payload"))+"</tr>")
+                                                 for k in ("offset", "event_id", "kind", "payload", "raw_digest"))+"</tr>")
                 stream.write("</table>")
     finally:
         monitor.close()

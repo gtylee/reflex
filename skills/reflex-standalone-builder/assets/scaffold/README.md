@@ -31,6 +31,11 @@ python3 -m standalone_monitor report example/state.db example/holdout.jsonl exam
 ```
 
 Use report receipt offsets for `feedback DB SOURCE ARTIFACT APPROVAL OFFSET confirmed|dismissed|uncertain`.
+Optionally add `--reason "measurement verified" --reviewer-context "local reviewer"`.
+Each feedback revision records UTC time, artifact, exact receipt digest, reason and
+reviewer context (each text field bounded to 4096 UTF-8 bytes by default).
+Context is user-supplied, not authenticated. Every committed raw line, including
+duplicate and quarantined lines, has a SHA-256 receipt with byte offset/range.
 Feedback is append-only versioned and never automatically retrains. No automatic
 approval, scheduling, external action, network call or LLM. Approval is a local
 reviewer's digest file, not user authentication or a cryptographic signature.
