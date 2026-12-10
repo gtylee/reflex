@@ -16,6 +16,25 @@ picked one. Choose a bounded, reversible first question and explain why
 it helps. Ask only focused questions for semantics that materially alter
 the decision. Keep provisional meanings visible.
 
+For each question, keep an answerability ledger: what is answerable now,
+what evidence and coverage support it, what cannot be inferred, and the
+exact data or business definition needed next. Assess history, label
+meaning/timing, decision-time feature availability, order, stable keys,
+coverage and independent sample support against the requested target and
+horizon. There is no universal adequate row count. Say when a forecast,
+warning or subgroup result is under-supported, while continuing independent
+profiling, data-quality work and descriptive analysis. Follow the
+[business-context and answerability playbook](business-context-and-answerability.md).
+
+Ask ranked plain-language follow-up questions only when an answer could
+change the decision, target, origin, horizon, review action, acceptable
+misses or required data. Give a concrete source example, reasonable
+alternatives, their consequences and a provisional assumption; do not ask
+the user to pick fields, metrics or algorithms. After an answer, record
+what changed and rerun only affected work. If the target changed, treat it
+as a new experiment and use fresh validation evidence. Do not wait on a
+clarification to complete unrelated work.
+
 ## 2. Define what one reviewable item is
 
 Compare plausible raw-record, causal window, completed-case and incident
@@ -26,6 +45,15 @@ Freeze usable information available at the decision time; prohibit
 future-outcome or label leakage. Agree practical review capacity and
 what a missed problem costs. Do not claim that data contains a signal
 it cannot contain.
+
+If a future decision is useful, state whether it is a fixed-horizon
+forecast, a time-to-event estimate with censoring, an early warning from
+an open-case prefix, process-path prediction, sustained-change warning,
+or reconciliation/data-quality check. Read the [predictive and temporal
+playbooks](predictive-playbooks.md). A completed-case anomaly does not
+become an early warning by relabeling it. Require the source's actual
+point-in-time information, target timing, stable unit, outcome definition
+and enough independent support for the intended claim.
 
 ## 3. Design the experiment BEFORE fitting
 
@@ -67,6 +95,9 @@ because it was tried.
 | Reconstruction or representation | PCA/residual, lightweight autoencoder if adequate data, feature or sequence representation | Does the combination resemble patterns learned from earlier data? |
 | Temporal context | Rolling robust/seasonal baseline, EWMA, lagged residual/volatility ratio, simple forecast benchmark | Is something surprising given what happened before? |
 | Forecast alternatives | Naive persistence/seasonal, statistical autoregression/volatility (e.g. HAR where appropriate), regression/ML if justified | Which method most reliably predicts the stated future quantity? |
+| Survival / time to event | Kaplan–Meier, a simple parametric or proportional-hazards model if assumptions/support hold | How long until the event, accounting for cases still open at the observation cutoff? |
+| Early warning / process prediction | Age/status rule, pooled logistic or tree baseline, prefix/sequence candidates if supported | Which not-yet-resolved items will have a defined future outcome, based only on evidence known now? |
+| Reconciliation | Exact keyed joins, tolerated numeric differences, duplicate/stale/missing checks | Which records or totals disagree under an explicit reviewed relationship? |
 | Change/episode | CUSUM/change-point, sustained threshold/hysteresis, regime candidate such as HMM when justified | Has behaviour changed and stayed different? |
 | Sequence/relational | Counts/transition/rework/aggregates, rough-path signatures or appropriate sequence learner; compare simple causal representation | A subtle pattern across events or linked entities |
 | Supervised | Simple interpretable logistic/tree baseline and appropriate challenger if independently available development labels | Which already-known outcomes can be predicted from information available at decision time? |
@@ -159,3 +190,30 @@ and approval, maintain the prior approved version until explicit approval.
 Measure whether the changes actually improve useful-review rate and
 reduce missed incidents at acceptable cost. Do not learn from labels that
 were reserved for final evaluation.
+
+## Acceptance examples for answerability and prediction
+
+- **BPI process outcome (conditional):** a day-one warning of a confirmed
+  day-30 outcome can be evaluated only if ordered case prefixes, feature
+  availability, case IDs, outcome meaning/time and adequate case support
+  exist. Use only fields known at the origin; hold later outcomes aside;
+  compare a simple age/activity baseline and feasible challengers on
+  forward case splits at equal review capacity. Assert no feature is
+  available after the origin and no case leaks across folds. Report
+  outcomes, workload, lead time, false/missed cases and uncertainty. For
+  the supplied blind BPI XES, outcome-like `Accepted`/`Selected` fields
+  have undocumented meaning/availability and formal completion is not
+  established; the standalone example therefore excludes them and makes
+  only a retrospective trace-span review. Do not claim that this dataset
+  meets the predictive path without resolving those gaps.
+- **Insufficient-data case:** 12 completed rows, no timestamps, labels,
+  stable entity key or repeated history cannot support a next-quarter
+  churn forecast or 30-day warning. The acceptable result says what can
+  be checked now, what cannot be inferred, and requests dated entity
+  history, a business-defined confirmed outcome and its time, and
+  point-in-time features. It continues independent profiling and
+  completeness checks without fabricating risk or accuracy.
+
+See [predictive and temporal playbooks](predictive-playbooks.md) for
+specific candidate families, leakage assertions, useful questions and
+acceptance details.
