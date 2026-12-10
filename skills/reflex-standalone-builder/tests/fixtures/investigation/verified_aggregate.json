@@ -1,0 +1,29 @@
+{
+  "business_opening": {
+    "objective": "Reduce invoice delays.",
+    "population": "Eligible completed invoices from two comparable regions.",
+    "units": "Elapsed calendar days.",
+    "success_decision": "Test handoff review in the slower region.",
+    "questions": "Does stage three differ between regions?",
+    "outcome_metric_definitions": "Median stage-three duration per eligible completed invoice.",
+    "evidence_scope": "Descriptive; excludes open invoices and lacks causal assignment."
+  },
+  "scope": "decision",
+  "denominator": "Eligible completed invoices by region",
+  "charts": [
+    {
+      "question": "How does stage-three time differ?",
+      "axes_units": "Region on x; median calendar days on y.",
+      "denominator": "Eligible completed invoices per region (n=120, n=118).",
+      "finding": "Region B median is 2.1 days longer.",
+      "implication": "Process owner can review handoff queues."
+    }
+  ],
+  "models": [],
+  "omitted_methods": [
+    {
+      "applicable": false,
+      "reason": "Forecasting is out of scope: decision is a retrospective process review."
+    }
+  ]
+}

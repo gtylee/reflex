@@ -1,0 +1,19 @@
+{
+  "business_opening": {
+    "objective": "Detect duplicate payments.",
+    "population": "All matched payment pairs.",
+    "units": "currency units",
+    "success_decision": "Review exact duplicate candidates.",
+    "questions": "Are payments duplicated?",
+    "outcome_metric_definitions": "Exact same vendor, invoice ID and amount.",
+    "evidence_scope": "Ledger extract covers all payments."
+  },
+  "scope": "decision",
+  "denominator": "Matched pairs",
+  "omitted_methods": [
+    {
+      "applicable": false,
+      "reason": "No time ordering or repeated history for temporal methods."
+    }
+  ]
+}

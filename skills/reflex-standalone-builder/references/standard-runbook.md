@@ -8,6 +8,17 @@ units. Do not ask the user to decide which model to use.
 
 ## 1. Understand the data and the business question
 
+Before showing results, open the report with a plain-language account of the
+business objective, entity/process, represented population and units, what
+success or a useful decision means, the questions being answered and why, and
+the chosen outcome/metric definitions. Explain what the investigation intends
+to learn separately from what the available evidence permits. Give each chart
+its question, axes/units, denominator, finding and implication; give each
+model its business purpose and reason it fits. An unfamiliar reader must be
+able to restate the problem and decision from the report alone; otherwise it
+fails even if the analysis is statistically correct. Follow the [investigation
+and independent verifier loop](investigation-and-verification.md).
+
 Profile the actual source before looking at labels or the answer.
 Show what a record means, dates, counts, units, examples, missing
 information and relationships. Separate measured facts from hypotheses.
