@@ -1,0 +1,20 @@
+{
+  "headline_metrics": [
+    {
+      "label": "64.9 days lost",
+      "metric_kind": "excess_days",
+      "human_unit": "excess-day aggregate",
+      "denominator": "screened events",
+      "normal_comparator": "algorithmic reference model",
+      "affected_cases_frequency": "score aggregated over 84 flagged events",
+      "typical_magnitude": "64.9 aggregate excess days",
+      "materiality": "high",
+      "persistence": "one period",
+      "business_interpretation": "The business lost 64.9 days.",
+      "permitted_use": "headline",
+      "evidence_ref": "metric:excess-day-summary",
+      "normal_process_first": "Process completes normally.",
+      "claims_as_actual_delay_or_loss": true
+    }
+  ]
+}

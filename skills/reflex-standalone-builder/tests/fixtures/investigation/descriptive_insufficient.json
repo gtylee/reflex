@@ -49,5 +49,22 @@
     "prioritized_actions": "Collect dated history and define confirmed lateness."
   },
   "scope": "descriptive_only",
+  "headline_metrics": [
+    {
+      "label": "Claim records present in the extract",
+      "metric_kind": "volume",
+      "human_unit": "Claim rows",
+      "denominator": "12 rows in the supplied extract",
+      "normal_comparator": "Unavailable: no earlier period or reference population was provided",
+      "affected_cases_frequency": "12 claim rows are present; this does not mean 12 late claims",
+      "typical_magnitude": "12 rows total; no timing magnitude can be calculated",
+      "materiality": "Enough to inspect basic completeness, not to prioritize operational cases",
+      "persistence": "Unavailable: dates are missing",
+      "business_interpretation": "A record count only; it says nothing about delay, lateness or loss",
+      "permitted_use": "Completeness description only",
+      "evidence_ref": "profile:claims-row-count",
+      "normal_process_first": "Claims are submitted and reviewed; this extract contains submissions without a dated review history."
+    }
+  ],
   "decision_limit": "No forecast or subgroup conclusion; request dated outcomes."
 }

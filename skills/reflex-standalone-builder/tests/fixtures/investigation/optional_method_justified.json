@@ -49,6 +49,23 @@
     "prioritized_actions": "Compare candidates to settlements and record confirmed outcomes."
   },
   "scope": "decision",
+  "headline_metrics": [
+    {
+      "label": "Payment records matching the exact candidate rule",
+      "metric_kind": "volume",
+      "human_unit": "Candidate payment pairs",
+      "denominator": "1,047 payment records in the synthetic fixture",
+      "normal_comparator": "No historical baseline; the exact same-supplier, invoice-ID and amount rule defines candidates",
+      "affected_cases_frequency": "8 candidate pairs among 1,047 records; a pair count is not a count of confirmed duplicate payments",
+      "typical_magnitude": "8 pairs; native payment amount distribution was not assessed",
+      "materiality": "Useful as a bounded manual review queue; financial harm is unmeasured",
+      "persistence": "Not assessed: this fixture has no dated repeat periods",
+      "business_interpretation": "Records needing human settlement verification, not confirmed duplicate payments",
+      "permitted_use": "Review prioritization",
+      "evidence_ref": "receipt:exact-match-candidate-count",
+      "normal_process_first": "Each supplier invoice is recorded and matched to its payment before exceptions are reviewed."
+    }
+  ],
   "denominator": "Matched pairs",
   "omitted_methods": [
     {

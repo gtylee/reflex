@@ -101,6 +101,27 @@ allocation rule and reconcile component totals to the overall burden. If
 overlap cannot be resolved, label the components as overlapping and do not
 sum them or imply they are disjoint contributions.
 
+## A metric must mean something to the business
+
+Apply a business-meaning gate to every headline metric. Explain the metric in
+intuitive human units and state its eligible denominator, an appropriate
+normal comparator, the number/frequency of affected cases, and a typical
+magnitude (median or useful quantiles where supported). Say why that scale is
+material to a real decision and whether the pattern persists across periods
+or episodes when the data can show persistence. Describe the normal process
+first, then the exception, what the metric says about it, why it matters, and
+what action is justified. If comparator, quantiles, materiality or persistence
+cannot be established, say so plainly; do not fill gaps with assumed
+baselines, costs or thresholds.
+
+A relative excess-day aggregate or anomaly score may help rank cases for
+inspection and may appear as a technical appendix measure. It is not itself
+actual delay, time lost, money lost, or business harm. Never headline it as
+such. Translate to real observed cases, counts, native units and defensible
+comparators before making a business claim. If translation is not possible,
+label the measure as a prioritization signal, state what it cannot tell the
+reader, and narrow the action to checking cases rather than asserting loss.
+
 1. **Translate the objective into decision questions.** State who may act, what
    they could do differently, when they must decide, and what a useful answer
    would change. Derive a small ranked set of substantive questions from
@@ -213,7 +234,17 @@ statistical summary, empty boilerplate (“more analysis is needed”), or a cau
 story presented as fact without an identifying design, even if metrics and
 tests are otherwise correct. If an item cannot pass the teach-back, fail it;
 do not treat repeated templated language or a checklist tick as evidence of
-understanding. Check that volume, incidence, rate and duration are not conflated;
+understanding. For every headline metric, independently test whether its
+business meaning is useful rather than merely mathematically correct. Ask the
+reader to explain what it counts in human units, who/what is in the denominator,
+what normal comparator it uses, how many cases and how often they are affected,
+the typical case magnitude, why that scale matters, and whether it persists
+when time evidence exists. Check that volume, incidence, rate and duration are
+not conflated. Reject a relative excess-day aggregate or anomaly score
+described as actual delay or loss; it may only prioritize review or sit in
+technical evidence unless independently translated into observed native-unit
+outcomes. Fail unsupported materiality or assumed baselines; narrow the claim
+and action.
 independently recompute selected numerators/denominators and verify any
 disjoint burden allocation reconciles without double counting. Compare rival
 explanations and robustness evidence, rather than approving a completed
@@ -253,5 +284,8 @@ opening-story fields represent domain context, a representative human vignette
 and immediate definitions of event terms. First-page metrics-only and
 table-of-contents examples must fail the separate summary teach-back; the
 verified aggregate and insufficient-data examples show summaries that stand
-alone without inventing certainty. These fixtures test the review contract,
-not business truth or a substitute for independent verification on real data.
+alone without inventing certainty. A human-unit metric with denominator and
+comparator is a positive business-meaning example; a score framed as actual
+loss and a headline without a usable denominator/comparator must fail. These
+fixtures test the review contract, not business truth or a substitute for
+independent verification on real data.

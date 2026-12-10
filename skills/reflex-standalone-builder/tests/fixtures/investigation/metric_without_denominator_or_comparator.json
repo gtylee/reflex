@@ -1,0 +1,17 @@
+{
+  "headline_metrics": [
+    {
+      "label": "Anomaly score increased",
+      "metric_kind": "anomaly_score",
+      "human_unit": "score points",
+      "denominator": "",
+      "normal_comparator": "",
+      "affected_cases_frequency": "",
+      "typical_magnitude": "",
+      "materiality": "",
+      "persistence": "",
+      "business_interpretation": "The number is higher.",
+      "permitted_use": "prioritization"
+    }
+  ]
+}

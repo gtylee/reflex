@@ -49,6 +49,23 @@
     "prioritized_actions": "Review matched cases, then collect queue timestamps."
   },
   "scope": "decision",
+  "headline_metrics": [
+    {
+      "label": "Typical stage-three time in region B versus region A",
+      "metric_kind": "duration",
+      "human_unit": "Calendar days per eligible completed invoice",
+      "denominator": "120 eligible completed invoices in B and 118 in A",
+      "normal_comparator": "Region A median is 6.0 days; region B median is 8.1 days",
+      "affected_cases_frequency": "All 120 B invoices are represented; count exceeding the A median was not calculated",
+      "typical_magnitude": "Median difference is 2.1 days; group quantiles are unavailable",
+      "materiality": "Large enough to direct a focused handoff review; no financial loss is inferred",
+      "persistence": "Not assessed: only one annual comparison is summarized",
+      "business_interpretation": "A comparison that points to a review opportunity, not measured avoidable delay",
+      "permitted_use": "Headline description and review prioritization",
+      "evidence_ref": "receipt:stage-three-region-summary",
+      "normal_process_first": "Invoices normally move through stage three before later review and payment."
+    }
+  ],
   "denominator": "Eligible completed invoices by region",
   "charts": [
     {

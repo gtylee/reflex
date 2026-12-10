@@ -40,7 +40,12 @@ interpretation, concrete case/chart and action. Put technical evidence in an
 appendix after the story; compliance headings are not a substitute for one.
 Explain the working theory as a hypothesis unless a suitable causal design
 supports stronger language, and show supporting/contradictory evidence,
-ranked alternatives and what would change the interpretation. Follow the
+ranked alternatives and what would change the interpretation. Every headline
+metric must pass the business-meaning gate: intuitive units, denominator,
+normal comparator, affected cases/frequency, typical magnitude, materiality
+and persistence when supported. If unsupported, say what is missing. An
+excess-day aggregate or anomaly score is only a prioritization aid or technical
+appendix measure, never actual delay or loss. Follow the
 [investigation and independent verifier loop](investigation-and-verification.md).
 
 The first page must also stand alone as a concise overall summary: explain the

@@ -28,6 +28,11 @@ ONTOLOGY_TEACHBACK_FIELDS = (
     "who_what", "normal_interaction", "event_grain_timing", "outcome",
     "intended_problem", "answerability", "known_vs_inferred",
 )
+HEADLINE_METRIC_FIELDS = (
+    "label", "metric_kind", "human_unit", "denominator", "normal_comparator",
+    "affected_cases_frequency", "typical_magnitude", "materiality", "persistence",
+    "business_interpretation", "permitted_use", "evidence_ref", "normal_process_first",
+)
 
 
 def verify(report):
@@ -128,6 +133,18 @@ def verify(report):
             defects.append("disjoint burden contributions do not reconcile to total")
     if report.get("reader_check") is False:
         defects.append("naive reader cannot explain report item and decision")
+    metrics = report.get("headline_metrics", [])
+    if not metrics:
+        defects.append("report has no headline metric with business meaning")
+    for index, metric in enumerate(metrics, 1):
+        missing_metric = [key for key in HEADLINE_METRIC_FIELDS if not metric.get(key)]
+        if missing_metric:
+            defects.append(f"headline metric {index} lacks business meaning: " + ", ".join(missing_metric))
+        if metric.get("metric_kind") in {"excess_days", "anomaly_score"}:
+            permitted = str(metric.get("permitted_use", "")).lower()
+            if metric.get("claims_as_actual_delay_or_loss") or not any(
+                    term in permitted for term in ("prioritization", "prioritisation", "appendix")):
+                defects.append(f"headline metric {index} presents a prioritization score as actual delay or loss")
     if defects:
         return ("fail", defects)
     if report.get("scope") == "descriptive_only" and report.get("decision_limit"):
@@ -182,6 +199,17 @@ def test_first_page_must_stand_alone_as_a_human_summary(name, expected_defect):
     ("ontology_jargon_dump.json", "schema dump"),
 ])
 def test_beginner_framing_must_match_ontology_evidence(name, expected_defect):
+    report = json.loads((FIXTURES / name).read_text())
+    status, defects = verify(report)
+    assert status == "fail"
+    assert any(expected_defect in defect for defect in defects)
+
+
+@pytest.mark.parametrize("name,expected_defect", [
+    ("meaningless_metric_headline.json", "presents a prioritization score as actual delay or loss"),
+    ("metric_without_denominator_or_comparator.json", "lacks business meaning"),
+])
+def test_headline_metrics_must_be_interpretable_and_not_overclaim(name, expected_defect):
     report = json.loads((FIXTURES / name).read_text())
     status, defects = verify(report)
     assert status == "fail"
