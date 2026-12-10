@@ -12,6 +12,15 @@
   "denominator": "Eligible completed invoices by region",
   "charts": [
     {
+      "business_story_first": true,
+      "importance": "Long stage-three durations may identify a handoff to review.",
+      "population": "Eligible completed invoices in regions A and B.",
+      "time_window": "Calendar year 2025.",
+      "units": "Calendar days per invoice.",
+      "outcome_decision": "Decide whether the process owner should inspect the handoff.",
+      "metric_meaning": "Median elapsed days among eligible completed invoices.",
+      "why_metric": "The median is less affected by a few exceptionally long cases.",
+      "support_or_disconfirm": "A similar difference after controlling for invoice mix would support review; no difference would weaken it.",
       "question": "How does stage-three time differ?",
       "axes_units": "Region on x; median calendar days on y.",
       "denominator": "Eligible completed invoices per region (n=120, n=118).",
@@ -20,6 +29,17 @@
     }
   ],
   "models": [],
+  "reader_check": true,
+  "measures": [
+    {"kind": "duration", "definition": "Elapsed days among eligible completed invoices."},
+    {"kind": "volume", "definition": "Eligible completed invoice count by region."}
+  ],
+  "burden_allocation": {
+    "disjoint": true,
+    "allocation_rule": "Each invoice is assigned to one primary delayed stage.",
+    "contributions": [34, 41, 25],
+    "total": 100
+  },
   "omitted_methods": [
     {
       "applicable": false,

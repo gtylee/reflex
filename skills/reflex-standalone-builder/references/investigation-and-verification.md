@@ -18,11 +18,29 @@ intended investigation from what the available evidence can actually support.
 The reader should know what the report is about and what action it could
 inform before seeing a result.
 
-Every chart states its question, axes and units, denominator/population,
-finding and implication. Every model states the business purpose it serves,
-what it compares or predicts, and why the method fits that purpose. Put
-technical details after the business explanation. A report that presents
-accurate numbers without describing the problem they measure fails review.
+This context is repeated at the start of **every analysis section, Lens, chart,
+model and recommendation**, so each can be understood on its own. Start each
+with a plain-language statement of: the business question and why it matters;
+the population/entity, time window and units represented; the outcome or
+decision it is meant to support; what its metric means and why it was chosen;
+and what evidence would support or disconfirm the finding. Then give the
+finding and implication. Each chart also names its axes and denominator; each
+Lens/model explains its business purpose and why its method fits; each
+recommendation describes the action, reach, owner and evidence that would
+change it. Technical detail follows the business story. A report that presents
+accurate numbers without describing what they measure and what decision they
+inform fails review.
+
+Keep **volume**, **incidence** (new events/cases per defined population and
+period), **rate** (events per exposure/opportunity unit), and **duration**
+(elapsed time among a stated eligible population) distinct. Name numerator,
+denominator, exposure, time basis, unit, censoring and exclusions as
+applicable; a percentage without its eligible population is not interpretable.
+When attributing a total observed burden across stages, groups or causes, make
+contributions mutually exclusive or explicitly account for overlap. Show the
+allocation rule and reconcile component totals to the overall burden. If
+overlap cannot be resolved, label the components as overlapping and do not
+sum them or imply they are disjoint contributions.
 
 1. **Translate the objective into decision questions.** State who may act, what
    they could do differently, when they must decide, and what a useful answer
@@ -77,9 +95,11 @@ Each step must leave an auditable artifact: question/decision map, population
 flow and denominator table, ranked finding ledger, competing-hypothesis table,
 reproducible query or code plus data/version hashes, comparison and robustness
 results, and action/uncertainty record. Cite the evidence ID in the report.
-Explain conclusions in plain language with a concrete example, a clear
-intervention or next check, and the limit on what can be inferred. Descriptive
-statistics and more visualizations are not substitutes for this work.
+For material findings compare rival explanations and report robustness to
+reasonable definitions, comparison groups, windows and exclusions. The report
+must give a concrete example, a clear intervention or next check, and the limit
+on what can be inferred. Descriptive statistics and more visualizations are
+not substitutes for this work.
 
 ## Independent verifier: inspect, recompute, return, recheck
 
@@ -102,12 +122,19 @@ a clean run when feasible. Inspect artifacts, test results, source digests,
 queries and report readability. Check that every actionable claim is bounded
 by evidence and that opportunity estimates expose assumptions.
 
-Treat the opening business explanation as a hard gate. Without using hidden
-context, an unfamiliar reader must be able to describe the problem, objective,
-population/process, methods in plain language and the actual decision the
-report supports. If any are unclear, fail the report even when statistical
-checks pass. Inspect each chart's question, axes, units, denominator, finding
-and implication, and each model's purpose and method rationale.
+Treat the opening and repeated business explanations as hard gates. Without
+hidden context, ask a naïve reader to explain each analysis section, Lens,
+chart, model and recommendation back in plain language: its question and why
+it matters, population and time/unit, intended outcome/decision, metric and
+why chosen, and evidence that would support or disconfirm it. The reader must
+also explain what the result means for the actual business decision. If any
+item cannot be explained from the report itself, fail it even if statistical
+tests pass. Check that volume, incidence, rate and duration are not conflated;
+independently recompute selected numerators/denominators and verify any
+disjoint burden allocation reconciles without double counting. Compare rival
+explanations and robustness evidence, rather than approving a completed
+checklist. Missing context or evidence fails closed; send it back for repair
+and repeat the reader and evidence checks.
 
 Classify the review:
 
@@ -132,8 +159,10 @@ Use the companion synthetic fixtures and rubric tests in
 `tests/test_investigation_verifier_fixtures.py` when changing this playbook.
 The intentionally superficial report must fail; a causal claim without an
 identifying design, a missing denominator and a threshold selected on holdout
-must be rejected; a well-supported aggregate with an explicit narrower scope
-must pass; and a genuinely optional method may be omitted only with a
-question-specific applicability reason. These fixtures test the review
-contract, not business truth or a substitute for independent verification on
-real data.
+must be rejected; chart context omissions, technical-first sections, and a
+naïve reader unable to explain the decision must fail; overlapping burden
+components must not be presented as disjoint; a well-supported aggregate with
+an explicit narrower scope must pass; and a genuinely optional method may be
+omitted only with a question-specific applicability reason. These fixtures
+test the review contract, not business truth or a substitute for independent
+verification on real data.

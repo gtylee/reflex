@@ -14,10 +14,16 @@ success or a useful decision means, the questions being answered and why, and
 the chosen outcome/metric definitions. Explain what the investigation intends
 to learn separately from what the available evidence permits. Give each chart
 its question, axes/units, denominator, finding and implication; give each
-model its business purpose and reason it fits. An unfamiliar reader must be
-able to restate the problem and decision from the report alone; otherwise it
-fails even if the analysis is statistically correct. Follow the [investigation
-and independent verifier loop](investigation-and-verification.md).
+model its business purpose and reason it fits. Every analysis section, Lens,
+chart, model and recommendation repeats its business question, why it matters,
+represented population/time/units, intended outcome or decision, metric
+meaning and the evidence that would support or disconfirm it before technical
+details. Keep incidence, rate, duration and volume distinct. Attributed burden
+contributions must be disjoint and reconcile, or be clearly marked overlapping
+and never summed. An unfamiliar reader must be able to explain each item and
+the decision from the report alone; otherwise it fails even if the analysis is
+statistically correct. Follow the [investigation and independent verifier
+loop](investigation-and-verification.md).
 
 Profile the actual source before looking at labels or the answer.
 Show what a record means, dates, counts, units, examples, missing
