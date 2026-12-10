@@ -30,4 +30,4 @@ uv run python examples/reflex-builder/taxi/evaluate.py \
   .reflex-builder-pilot .reflex-nab/source/labels/combined_windows.json
 ```
 
-Open `lens.json` for the slot map and fitted baselines, `scores.csv` for all decisions, `cases.json` for grouped source IDs, and `replay.json` for the emitted ObservationEvent. The reusable workflow lives in [the REFLEX Builder skill](../../../skills/reflex-builder/SKILL.md).
+Open `lens.json` for the slot map and fitted baselines, `scores.csv` for all decisions, `cases.json` for grouped source IDs, and `replay.json` for the emitted ObservationEvent. See the [Lens-builder contract](../../../docs/lens-builder.md) for the shared package and review workflow.
