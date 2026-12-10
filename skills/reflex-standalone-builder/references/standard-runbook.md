@@ -16,6 +16,15 @@ picked one. Choose a bounded, reversible first question and explain why
 it helps. Ask only focused questions for semantics that materially alter
 the decision. Keep provisional meanings visible.
 
+When these findings will be useful again, keep a proportionate local Markdown
+wiki following the [data knowledge wiki playbook](data-knowledge-wiki.md).
+Record source lineage, field semantics, observed workflow shapes, aggregate
+profiles, exceptions, evidence/model recipes, decisions and follow-ups. Link
+to deterministic profiles and ontology lifecycle artifacts; keep measured
+facts, hypotheses and user-confirmed meanings distinct. A small analysis may
+fit on one page or omit a separate wiki when little durable knowledge is
+expected. Do not copy row-level secrets or personal data into it.
+
 For each question, keep an answerability ledger: what is answerable now,
 what evidence and coverage support it, what cannot be inferred, and the
 exact data or business definition needed next. Assess history, label
@@ -161,6 +170,15 @@ the same approved executable logic. Keep deterministic runtime and
 bounded state, no per-event LLM inference. Preserve original evidence
 IDs and the candidate tournament table, not just the winning model.
 
+Add a lightweight BAU knowledge handoff when a wiki is useful: give its local
+path and current snapshot/model digests, explain who reviews stale markers,
+and name the small set of source or exception changes that trigger a profile
+refresh and human review. This can be a short README/runbook section; it does
+not require a separate service or scheduled job. Keep wiki refresh
+deterministic and deliberate, with no per-event LLM call or retraining. A
+refresh may mark claims stale and add measured aggregate facts; it cannot
+silently alter approved meanings, policy or serving behavior.
+
 ## 8. Demonstrate and explain the day-to-day process
 
 Replay held-back real arrivals in bounded batches; show an actual record
@@ -181,6 +199,11 @@ frontier, model math in expandable details, threshold tradeoffs, actual
 flag/unflagged examples and BAU receipts. Retain exact lineage and
 reproducible commands. Real lay-reader understanding remains an explicit
 acceptance gate; do not substitute an automated check for a human.
+When knowledge is likely to be reused, link the local Markdown wiki and its
+version in this handoff. Explain in ordinary words that it is a compact guide
+to what the dataset appears to contain, what people have confirmed, what the
+evidence says, and what still needs checking. Make stale or superseded entries
+visible; keep the real lay-reader check pending until it has happened.
 
 ## 10. Learn from review without silently changing production
 
@@ -217,3 +240,11 @@ were reserved for final evaluation.
 See [predictive and temporal playbooks](predictive-playbooks.md) for
 specific candidate families, leakage assertions, useful questions and
 acceptance details.
+
+Record durable meaning changes and follow-ups in the wiki only with their
+source/observation time, scope, confidence and provenance. Link each change
+to the evidence and exact version it concerns. Mark old statements
+superseded rather than erasing them. Use the source fingerprint or other
+declared change trigger for refresh; avoid heavyweight always-on wiki
+infrastructure for small datasets. The wiki is documentation and evidence
+navigation, not a new approval channel or a way to activate changes.
