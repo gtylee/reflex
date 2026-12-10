@@ -6,7 +6,10 @@
     "success_decision": "Check data completeness before triage.",
     "questions": "Can timing explain late claims?",
     "outcome_metric_definitions": "Not defined by source.",
-    "evidence_scope": "12 rows; no timestamps or confirmed outcomes."
+    "evidence_scope": "12 rows; no timestamps or confirmed outcomes.",
+    "domain_process_story": "A claim is submitted and later reviewed, but these rows do not show the review timeline.",
+    "representative_vignette": "One row contains a claim record, but its date and eventual outcome are absent.",
+    "event_terms_defined": "A confirmed late claim would need a business definition and dated outcome, neither present here."
   },
   "scope": "descriptive_only",
   "decision_limit": "No forecast or subgroup conclusion; request dated outcomes."

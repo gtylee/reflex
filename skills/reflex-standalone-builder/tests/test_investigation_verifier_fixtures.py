@@ -7,7 +7,8 @@ import pytest
 FIXTURES = Path(__file__).parent / "fixtures" / "investigation"
 REQUIRED_OPENING = (
     "objective", "population", "units", "success_decision", "questions",
-    "outcome_metric_definitions", "evidence_scope",
+    "outcome_metric_definitions", "evidence_scope", "domain_process_story",
+    "representative_vignette", "event_terms_defined",
 )
 
 
@@ -19,7 +20,10 @@ def verify(report):
     if missing:
         defects.append("business opening unclear: " + ", ".join(missing))
     common = ("business_story_first", "question", "importance", "population", "time_window", "units",
-              "outcome_decision", "metric_meaning", "why_metric", "support_or_disconfirm")
+              "outcome_decision", "metric_meaning", "why_metric", "support_or_disconfirm",
+              "answer", "interpretation", "concrete_example", "working_theory", "theory_status",
+              "supporting_evidence", "contradicting_evidence", "competing_explanations",
+              "what_changes_mind", "follow_up_questions_data", "next_steps")
     for kind in ("sections", "lenses", "charts", "models", "recommendations"):
         for index, item in enumerate(report.get(kind, []), 1):
             absent = [key for key in common if not item.get(key)]
@@ -32,6 +36,22 @@ def verify(report):
                 absent.extend(key for key in ("action", "owner", "reach") if not item.get(key))
             if absent:
                 defects.append(f"{kind[:-1]} {index} lacks: " + ", ".join(absent))
+            else:
+                text = " ".join(str(item[key]) for key in common).lower()
+                if any(phrase in text for phrase in ("more analysis is needed", "results are interesting",
+                                                      "the data speaks for itself", "tbd", "n/a")):
+                    defects.append(f"{kind[:-1]} {index} uses empty boilerplate")
+                theory = str(item["working_theory"]).lower()
+                if len(theory.split()) < 7 or not any(marker in theory for marker in
+                        ("may", "might", "could", "hypothesis", "unresolved", "cannot infer", "not enough evidence")):
+                    defects.append(f"{kind[:-1]} {index} gives a sterile summary instead of a qualified explanation")
+                if not isinstance(item.get("competing_explanations"), list) or len(item["competing_explanations"]) < 2:
+                    defects.append(f"{kind[:-1]} {index} does not rank at least two competing explanations")
+                elif any(not isinstance(entry, dict) or not entry.get("rank") or not entry.get("explanation")
+                         or not entry.get("evidence") for entry in item["competing_explanations"]):
+                    defects.append(f"{kind[:-1]} {index} does not rank explanations with evidence")
+                if item.get("theory_status") == "causal_fact" and not item.get("causal_design"):
+                    defects.append(f"{kind[:-1]} {index} presents unsupported causal narrative")
     if report.get("causal_claim") and not report.get("causal_design"):
         defects.append("causal claim has no identifying design")
     if report.get("rate_claim") and not report.get("denominator"):
@@ -85,12 +105,32 @@ def test_superficial_report_fails_for_missing_business_story_and_chart_context()
     assert any("chart 1 lacks" in defect for defect in defects)
 
 
+def test_blind_reader_needs_domain_story_and_representative_case():
+    report = json.loads((FIXTURES / "optional_method_justified.json").read_text())
+    del report["business_opening"]["representative_vignette"]
+    status, defects = verify(report)
+    assert status == "fail"
+    assert any("business opening unclear: representative_vignette" in defect for defect in defects)
+
+
 @pytest.mark.parametrize("name,expected_defect", [
     ("chart_without_context.json", "chart 1 lacks"),
     ("overlapping_burden.json", "burden contributions overlap"),
     ("reader_cannot_restate.json", "naive reader cannot explain"),
 ])
 def test_report_context_gates_fail_closed(name, expected_defect):
+    report = json.loads((FIXTURES / name).read_text())
+    status, defects = verify(report)
+    assert status == "fail"
+    assert any(expected_defect in defect for defect in defects)
+
+
+@pytest.mark.parametrize("name,expected_defect", [
+    ("sterile_summary.json", "sterile summary"),
+    ("empty_boilerplate.json", "empty boilerplate"),
+    ("unsupported_causal_story.json", "unsupported causal narrative"),
+])
+def test_explanatory_narrative_must_be_human_and_evidence_calibrated(name, expected_defect):
     report = json.loads((FIXTURES / name).read_text())
     status, defects = verify(report)
     assert status == "fail"

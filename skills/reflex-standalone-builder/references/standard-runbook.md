@@ -8,11 +8,14 @@ units. Do not ask the user to decide which model to use.
 
 ## 1. Understand the data and the business question
 
-Before showing results, open the report with a plain-language account of the
-business objective, entity/process, represented population and units, what
-success or a useful decision means, the questions being answered and why, and
-the chosen outcome/metric definitions. Explain what the investigation intends
-to learn separately from what the available evidence permits. Give each chart
+Assume the reader has no shared context and has never seen the dataset. Begin
+with a concrete human vignette that explains who/what is involved and how the
+process normally works; define unfamiliar event terms immediately. Then open
+the report with a plain-language account of the business objective,
+entity/process, represented population and units, what success or a useful
+decision means, the questions being answered and why, and the chosen
+outcome/metric definitions. Explain what the investigation intends to learn
+separately from what the available evidence permits. Give each chart
 its question, axes/units, denominator, finding and implication; give each
 model its business purpose and reason it fits. Every analysis section, Lens,
 chart, model and recommendation repeats its business question, why it matters,
@@ -22,8 +25,13 @@ details. Keep incidence, rate, duration and volume distinct. Attributed burden
 contributions must be disjoint and reconcile, or be clearly marked overlapping
 and never summed. An unfamiliar reader must be able to explain each item and
 the decision from the report alone; otherwise it fails even if the analysis is
-statistically correct. Follow the [investigation and independent verifier
-loop](investigation-and-verification.md).
+statistically correct. Order each explanation as question, answer,
+interpretation, concrete case/chart and action. Put technical evidence in an
+appendix after the story; compliance headings are not a substitute for one.
+Explain the working theory as a hypothesis unless a suitable causal design
+supports stronger language, and show supporting/contradictory evidence,
+ranked alternatives and what would change the interpretation. Follow the
+[investigation and independent verifier loop](investigation-and-verification.md).
 
 Profile the actual source before looking at labels or the answer.
 Show what a record means, dates, counts, units, examples, missing

@@ -6,7 +6,10 @@
     "success_decision": "Review exact duplicate candidates.",
     "questions": "Are payments duplicated?",
     "outcome_metric_definitions": "Exact same vendor, invoice ID and amount.",
-    "evidence_scope": "Ledger extract covers all payments."
+    "evidence_scope": "Ledger extract covers all payments.",
+    "domain_process_story": "The company records each supplier invoice and payment for later reconciliation.",
+    "representative_vignette": "Two rows with the same supplier, invoice identifier and amount may represent a duplicate payment.",
+    "event_terms_defined": "A matched pair is two payment records linked by the stated invoice fields."
   },
   "scope": "decision",
   "denominator": "Matched pairs",

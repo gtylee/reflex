@@ -6,7 +6,10 @@
     "success_decision": "Test handoff review in the slower region.",
     "questions": "Does stage three differ between regions?",
     "outcome_metric_definitions": "Median stage-three duration per eligible completed invoice.",
-    "evidence_scope": "Descriptive; excludes open invoices and lacks causal assignment."
+    "evidence_scope": "Descriptive; excludes open invoices and lacks causal assignment.",
+    "domain_process_story": "A buyer submits an invoice, which moves through review stages before payment.",
+    "representative_vignette": "One completed invoice spent 9 recorded days in stage three before moving forward.",
+    "event_terms_defined": "Stage-three duration is elapsed calendar time between recorded entry and exit events."
   },
   "scope": "decision",
   "denominator": "Eligible completed invoices by region",
@@ -21,6 +24,20 @@
       "metric_meaning": "Median elapsed days among eligible completed invoices.",
       "why_metric": "The median is less affected by a few exceptionally long cases.",
       "support_or_disconfirm": "A similar difference after controlling for invoice mix would support review; no difference would weaken it.",
+      "answer": "Region B's observed median stage-three time is longer.",
+      "interpretation": "The handoff merits a process-owner check; the comparison does not identify a cause.",
+      "concrete_example": "A 9-day invoice in region B versus a 6-day invoice with a similar recorded path in region A.",
+      "working_theory": "A slower queue handoff may contribute to the gap; this is an unproven hypothesis.",
+      "theory_status": "hypothesis",
+      "supporting_evidence": "The observed median is 2.1 calendar days higher for region B.",
+      "contradicting_evidence": "Invoice mix and unrecorded queue time could explain or erase the difference.",
+      "competing_explanations": [
+        {"rank": 1, "explanation": "Different invoice mix changes stage time.", "evidence": "Mix is not fully controlled."},
+        {"rank": 2, "explanation": "Queue handoff is slower in region B.", "evidence": "Higher median is consistent but not identifying."}
+      ],
+      "what_changes_mind": "A comparison within matched invoice types showing no difference would weaken the queue hypothesis.",
+      "follow_up_questions_data": "Capture queue-entry and queue-exit timestamps by invoice type.",
+      "next_steps": "Ask the process owner to review a small matched sample before changing workflow.",
       "question": "How does stage-three time differ?",
       "axes_units": "Region on x; median calendar days on y.",
       "denominator": "Eligible completed invoices per region (n=120, n=118).",

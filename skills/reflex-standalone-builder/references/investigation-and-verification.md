@@ -8,15 +8,19 @@ or a model score.
 
 ## Builder: explain the problem, then investigate until the decision is clear or evidence runs out
 
-The report's mandatory opening section describes what it is trying to
-understand and achieve, before charts or technical methods. In familiar
-language, restate the business objective; describe the entity/process, source
-population, time coverage and units; define what a successful outcome or
-decision means; list the questions being answered and why each matters; and
-define the outcomes and metrics and why they fit the decision. Separate the
-intended investigation from what the available evidence can actually support.
-The reader should know what the report is about and what action it could
-inform before seeing a result.
+Assume the reader has no shared context and has never seen this dataset. The
+report's mandatory opening section first tells a short, concrete human story
+of the domain or process: who or what is involved, what normally happens, and
+one representative case/vignette that makes the records tangible. Define
+unfamiliar event or workflow terms the first time they appear. Then explain,
+before statistics or technical methods, what the report is trying to
+understand and achieve. In familiar language, restate the business objective;
+describe the entity/process, source population, time coverage and units; define
+what a successful outcome or decision means; list the questions being
+answered and why each matters; and define the outcomes and metrics and why
+they fit the decision. Separate the intended investigation from what the
+available evidence can actually support. The reader should understand the
+domain, problem and possible action before seeing a number.
 
 This context is repeated at the start of **every analysis section, Lens, chart,
 model and recommendation**, so each can be understood on its own. Start each
@@ -24,12 +28,39 @@ with a plain-language statement of: the business question and why it matters;
 the population/entity, time window and units represented; the outcome or
 decision it is meant to support; what its metric means and why it was chosen;
 and what evidence would support or disconfirm the finding. Then give the
-finding and implication. Each chart also names its axes and denominator; each
-Lens/model explains its business purpose and why its method fits; each
-recommendation describes the action, reach, owner and evidence that would
-change it. Technical detail follows the business story. A report that presents
-accurate numbers without describing what they measure and what decision they
-inform fails review.
+answer, interpretation and implication. Each chart also names its axes and
+denominator; each Lens/model explains its business purpose and why its method
+fits; each recommendation describes the action, reach, owner and evidence that
+would change it. Technical detail follows the business story. A report that
+presents accurate numbers without describing what they measure and what
+decision they inform fails review.
+
+For each material pattern, explain what REFLEX thinks may be happening in the
+real process or phenomenon. Give a concise plain-language working theory of
+the mechanism, explicitly labeled as a hypothesis unless a suitable causal
+design supports stronger language. Connect it to concrete observed evidence,
+including an understandable case or example; name evidence that contradicts
+or weakens it; rank competing explanations by current support (including
+measurement artifacts); and state what observation or result would change the
+interpretation. Avoid sterile summaries such as “the metric increased” when
+the user needs to understand the process behind the number. Do not fill gaps
+with a confident invented story.
+
+Close each finding with the specific unanswered questions or data needed to
+distinguish the explanations and an actionable business next step appropriate
+to the evidence. A next step may be a bounded human check, process-owner
+question, data collection, or controlled evaluation; it must say what result
+would change the decision. Keep the causal mechanism explicitly provisional
+when it has not been identified. Put queries, formulas and statistical
+diagnostics after this narrative, so technical detail supports rather than
+replaces an explanation.
+
+Order each narrative as **question → answer → why/interpretation → concrete
+case or chart → action**. Use section titles to help navigation, but never use
+compliance headings or a list of required fields as a substitute for a
+connected explanation written for a person. Keep technical evidence, query
+details and statistical diagnostics in a clearly labeled technical appendix
+or expandable evidence section after the human-readable story.
 
 Keep **volume**, **incidence** (new events/cases per defined population and
 period), **rate** (events per exposure/opportunity unit), and **duration**
@@ -122,14 +153,22 @@ a clean run when feasible. Inspect artifacts, test results, source digests,
 queries and report readability. Check that every actionable claim is bounded
 by evidence and that opportunity estimates expose assumptions.
 
-Treat the opening and repeated business explanations as hard gates. Without
-hidden context, ask a naïve reader to explain each analysis section, Lens,
-chart, model and recommendation back in plain language: its question and why
-it matters, population and time/unit, intended outcome/decision, metric and
-why chosen, and evidence that would support or disconfirm it. The reader must
-also explain what the result means for the actual business decision. If any
-item cannot be explained from the report itself, fail it even if statistical
-tests pass. Check that volume, incidence, rate and duration are not conflated;
+Treat the opening and repeated business explanations as hard gates. The
+verifier starts blind: assume no knowledge of this dataset or its statistics.
+Ask an unfamiliar reader to explain the workflow/domain, what happened in a
+representative case, why it matters and what action follows. Then perform an
+independent teach-back for each section, Lens, chart, model and recommendation:
+the reader explains in their own words the question/answer, why it matters,
+population and time/units, intended decision, metric, and what may be
+happening. The reader must identify the proposed mechanism as a hypothesis
+when appropriate, cite support and contradiction, name a competing
+explanation and what would change their mind, and state the actionable next
+step. They must be able to do this from the report alone. Reject a sterile
+statistical summary, empty boilerplate (“more analysis is needed”), or a causal
+story presented as fact without an identifying design, even if metrics and
+tests are otherwise correct. If an item cannot pass the teach-back, fail it;
+do not treat repeated templated language or a checklist tick as evidence of
+understanding. Check that volume, incidence, rate and duration are not conflated;
 independently recompute selected numerators/denominators and verify any
 disjoint burden allocation reconciles without double counting. Compare rival
 explanations and robustness evidence, rather than approving a completed
@@ -163,6 +202,9 @@ must be rejected; chart context omissions, technical-first sections, and a
 naïve reader unable to explain the decision must fail; overlapping burden
 components must not be presented as disjoint; a well-supported aggregate with
 an explicit narrower scope must pass; and a genuinely optional method may be
-omitted only with a question-specific applicability reason. These fixtures
-test the review contract, not business truth or a substitute for independent
-verification on real data.
+omitted only with a question-specific applicability reason. Sterile metric
+summaries, empty boilerplate and an unsupported causal story must fail. The
+opening-story fields represent domain context, a representative human vignette
+and immediate definitions of event terms. These fixtures test the review
+contract, not business truth or a substitute for independent verification on
+real data.
