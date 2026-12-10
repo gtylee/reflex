@@ -11,6 +11,43 @@
     "representative_vignette": "Two rows with the same supplier, invoice identifier and amount may represent a duplicate payment.",
     "event_terms_defined": "A matched pair is two payment records linked by the stated invoice fields."
   },
+  "ontology_framing": {
+    "entities_roles": "Suppliers issue invoices and the accounts-payable team records payments against them.",
+    "normal_interaction_example": "A supplier sends one invoice; staff record the invoice and its payment.",
+    "lifecycle_event_grain": "Each row is a payment record; an invoice may be linked to more than one payment row.",
+    "event_timing": "The available extract has no reliable event sequence for a temporal model.",
+    "known_semantics": [{"claim": "Supplier, invoice identifier and amount fields are present in the ledger.", "evidence_ref": "profile:payment-ledger-fields"}],
+    "inferred_hypotheses": [{"claim": "An exact match may indicate a duplicate payment, pending settlement review.", "status": "hypothesis"}],
+    "desired_outcome": "Find candidate duplicate payments for human review.",
+    "inferred_user_problem": "The user wants a bounded way to identify payment pairs that may need checking.",
+    "answerability": "Exact field matches can be listed, but the ledger alone cannot confirm duplicate settlement.",
+    "ontology_evidence_refs": ["profile:payment-ledger-fields"],
+    "plain_language_story": "Suppliers send invoices and the accounts-payable team records payments. Matching identifiers create review candidates, not proof of duplicate payment.",
+    "unfamiliar_terms": ["matched pair"],
+    "defined_terms": {"matched pair": "Two payment records with the same supplier, invoice identifier and amount."},
+    "beginner_teachback": {"who_what": "Suppliers issue invoices; accounts-payable staff record payments.", "normal_interaction": "Staff match payment entries to an invoice.", "event_grain_timing": "Each row is a payment entry; timing is not reliable here.", "outcome": "Find possible duplicates for review.", "intended_problem": "Help the team focus payment checks.", "answerability": "Exact matches are candidates only.", "known_vs_inferred": "Fields are present; duplicate status is unconfirmed."}
+  },
+  "first_page_summary": {
+    "business_objective": "Find possible duplicate supplier payments for human review.",
+    "normal_process": "Each supplier invoice is recorded and matched to payment records.",
+    "overall_picture": "Exact matches on supplier, invoice identifier and amount are candidates for review.",
+    "dominant_findings": "The bounded check finds records meeting the stated exact-match rule.",
+    "business_consequences": "Staff can inspect a focused list before deciding whether any payment is truly duplicated.",
+    "best_supported_explanation": "Matching identifiers are consistent with duplicates, but identical fields alone do not prove duplicate payment.",
+    "unknowns": "Payment settlement and invoice correction histories may explain some matches.",
+    "actions": ["Review candidate pairs against payment settlement records.", "Record confirmed duplicate outcomes before changing controls."],
+    "narrative": "This check helps the finance team find supplier payments that may have been recorded twice. Normally an invoice is recorded and matched to a payment. Here, records with the same supplier, invoice identifier and amount are listed as candidates. That pattern is consistent with duplication, but a corrected invoice or settlement history may explain a match. The safe next step is for staff to compare each candidate with the settlement record, then record confirmed outcomes before changing payment controls. The report narrows the review work; it does not conclude that every exact match is a duplicate.",
+    "format": "narrative"
+  },
+  "first_page_teachback": {
+    "business_objective": "Find possible duplicates for staff review.",
+    "normal_process": "Invoices link to supplier payments.",
+    "overall_picture": "Exact matches are candidates, not proven duplicates.",
+    "business_consequences": "A focused manual check is warranted.",
+    "working_explanation": "Some matches may be duplicates; corrections could also explain them.",
+    "unknowns": "Settlement history needs review.",
+    "prioritized_actions": "Compare candidates to settlements and record confirmed outcomes."
+  },
   "scope": "decision",
   "denominator": "Matched pairs",
   "omitted_methods": [

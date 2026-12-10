@@ -8,6 +8,16 @@ units. Do not ask the user to decide which model to use.
 
 ## 1. Understand the data and the business question
 
+Before analysis, use the measured ontology to explain in beginner-friendly
+language who and what exists in the records, how entities and roles interact
+in a normal example, lifecycle, event grain and timing, and what meanings are
+confirmed versus inferred. State the relevant business outcome and what
+problem REFLEX thinks the user wants solved; explain why the data can or
+cannot answer it. Anchor confirmed meanings to ontology evidence and keep
+hypotheses labeled. Do not dump schema or rely on unexplained jargon. Ask a
+targeted question if ambiguity could change the framing, while continuing
+unrelated work.
+
 Assume the reader has no shared context and has never seen the dataset. Begin
 with a concrete human vignette that explains who/what is involved and how the
 process normally works; define unfamiliar event terms immediately. Then open
@@ -32,6 +42,13 @@ Explain the working theory as a hypothesis unless a suitable causal design
 supports stronger language, and show supporting/contradictory evidence,
 ranked alternatives and what would change the interpretation. Follow the
 [investigation and independent verifier loop](investigation-and-verification.md).
+
+The first page must also stand alone as a concise overall summary: explain the
+business/objective and normal process, dominant findings and consequences, the
+best-supported working explanation and key unknowns, and two or three
+prioritized actions. A contents list or metric table is not an executive
+summary. The verifier reads only the first page first and checks that an
+unfamiliar reader can explain the overall picture and decision from it.
 
 Profile the actual source before looking at labels or the answer.
 Show what a record means, dates, counts, units, examples, missing

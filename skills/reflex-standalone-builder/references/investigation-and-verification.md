@@ -8,6 +8,20 @@ or a model score.
 
 ## Builder: explain the problem, then investigate until the decision is clear or evidence runs out
 
+Before analysis, derive a beginner-facing business framing from the actual
+ontology and available domain context. Explain who or what exists in the
+records, how the entities and roles interact during a normal example, the
+lifecycle and unit of an event, and when events occur or become known. State
+the business outcome that matters and what problem REFLEX understands the user
+to want solved. Explain in plain language why these data can or cannot answer
+that problem. Base this framing on ontology evidence; distinguish confirmed
+semantics from inferred hypotheses and cite the evidence for confirmed
+meanings. Do not present an ontology proposal or relationship hypothesis as
+approved fact. This is a connected human explanation, not a schema dump. Define
+unfamiliar terms immediately and ask targeted questions when ambiguity could
+change the framing, while continuing independent work that does not depend on
+the answer.
+
 Assume the reader has no shared context and has never seen this dataset. The
 report's mandatory opening section first tells a short, concrete human story
 of the domain or process: who or what is involved, what normally happens, and
@@ -21,6 +35,20 @@ answered and why each matters; and define the outcomes and metrics and why
 they fit the decision. Separate the intended investigation from what the
 available evidence can actually support. The reader should understand the
 domain, problem and possible action before seeing a number.
+
+## First page: explain the overall picture
+
+The first page is a self-contained plain-language executive summary, not a
+table of contents or a table of metrics. From this page alone, an unfamiliar
+reader must understand the business and objective, what normal behaviour or
+the process looks like, what the evidence says is happening overall, and what
+decision the report supports. Connect the dominant findings to their business
+consequences. State the best-supported working explanation, clearly mark
+unproven mechanisms as hypotheses, and name material unknowns. Finish with two
+or three prioritized actions or checks. Make these a concise, connected
+narrative before any metric table or technical details. This summary must
+synthesize the detailed evidence faithfully; it is not a place to add new
+claims.
 
 This context is repeated at the start of **every analysis section, Lens, chart,
 model and recommendation**, so each can be understood on its own. Start each
@@ -155,6 +183,23 @@ by evidence and that opportunity estimates expose assumptions.
 
 Treat the opening and repeated business explanations as hard gates. The
 verifier starts blind: assume no knowledge of this dataset or its statistics.
+Check the pre-analysis business framing against the ontology, source evidence
+and approved meanings: entities, relationship/role, lifecycle, event grain and
+timing, business outcome, and answerability. Confirm that hypotheses are
+explicitly marked and supported meanings have evidence references. Reject a
+schema dump, unexplained jargon or any story that promotes a proposal to fact.
+Ask a beginner to explain who/what exists, how they interact in a normal
+example, what outcome matters, what the event records represent, and why the
+data can or cannot answer the user's problem. Fail if that teach-back does
+not follow from the cited ontology evidence.
+Read the first page by itself before inspecting later sections. Conduct a
+separate first-page teach-back: can an unfamiliar reader explain the business
+objective and normal process, summarize the overall picture and dominant
+findings, say why they matter, describe the best-supported explanation and
+what remains unknown, and name the prioritized actions? Fail if the first page
+does not stand on its own. Later sections cannot rescue it; a contents list,
+metric table or disconnected collection of facts is insufficient even when
+all individual values are correct.
 Ask an unfamiliar reader to explain the workflow/domain, what happened in a
 representative case, why it matters and what action follows. Then perform an
 independent teach-back for each section, Lens, chart, model and recommendation:
@@ -205,6 +250,8 @@ an explicit narrower scope must pass; and a genuinely optional method may be
 omitted only with a question-specific applicability reason. Sterile metric
 summaries, empty boilerplate and an unsupported causal story must fail. The
 opening-story fields represent domain context, a representative human vignette
-and immediate definitions of event terms. These fixtures test the review
-contract, not business truth or a substitute for independent verification on
-real data.
+and immediate definitions of event terms. First-page metrics-only and
+table-of-contents examples must fail the separate summary teach-back; the
+verified aggregate and insufficient-data examples show summaries that stand
+alone without inventing certainty. These fixtures test the review contract,
+not business truth or a substitute for independent verification on real data.

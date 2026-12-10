@@ -10,6 +10,24 @@ REQUIRED_OPENING = (
     "outcome_metric_definitions", "evidence_scope", "domain_process_story",
     "representative_vignette", "event_terms_defined",
 )
+SUMMARY_FIELDS = (
+    "business_objective", "normal_process", "overall_picture", "dominant_findings",
+    "business_consequences", "best_supported_explanation", "unknowns", "actions", "narrative",
+)
+TEACHBACK_FIELDS = (
+    "business_objective", "normal_process", "overall_picture", "business_consequences",
+    "working_explanation", "unknowns", "prioritized_actions",
+)
+ONTOLOGY_FIELDS = (
+    "entities_roles", "normal_interaction_example", "lifecycle_event_grain",
+    "event_timing", "known_semantics", "inferred_hypotheses", "desired_outcome",
+    "inferred_user_problem", "answerability", "ontology_evidence_refs",
+    "plain_language_story", "unfamiliar_terms", "defined_terms", "beginner_teachback",
+)
+ONTOLOGY_TEACHBACK_FIELDS = (
+    "who_what", "normal_interaction", "event_grain_timing", "outcome",
+    "intended_problem", "answerability", "known_vs_inferred",
+)
 
 
 def verify(report):
@@ -19,6 +37,41 @@ def verify(report):
     missing = [key for key in REQUIRED_OPENING if not opening.get(key)]
     if missing:
         defects.append("business opening unclear: " + ", ".join(missing))
+    framing = report.get("ontology_framing", {})
+    missing_framing = [key for key in ONTOLOGY_FIELDS if not framing.get(key)]
+    if missing_framing:
+        defects.append("ontology business framing unclear: " + ", ".join(missing_framing))
+    evidence_refs = set(framing.get("ontology_evidence_refs", []))
+    for semantic in framing.get("known_semantics", []):
+        if not semantic.get("evidence_ref") or semantic["evidence_ref"] not in evidence_refs:
+            defects.append("confirmed ontology meaning lacks cited evidence")
+    for hypothesis in framing.get("inferred_hypotheses", []):
+        if hypothesis.get("status") != "hypothesis":
+            defects.append("inferred ontology meaning is not labeled as a hypothesis")
+    undefined = [term for term in framing.get("unfamiliar_terms", [])
+                 if term not in framing.get("defined_terms", {})]
+    if undefined:
+        defects.append("ontology framing has unexplained jargon: " + ", ".join(undefined))
+    teachback = framing.get("beginner_teachback", {})
+    if not isinstance(teachback, dict) or any(not teachback.get(key) for key in ONTOLOGY_TEACHBACK_FIELDS):
+        defects.append("ontology framing fails beginner teach-back")
+    if framing.get("schema_dump"):
+        defects.append("ontology framing is a schema dump, not a plain-language story")
+    summary = report.get("first_page_summary", {})
+    missing_summary = [key for key in SUMMARY_FIELDS if not summary.get(key)]
+    if missing_summary:
+        defects.append("first-page summary unclear: " + ", ".join(missing_summary))
+    else:
+        if not isinstance(summary["actions"], list) or len(summary["actions"]) not in (2, 3):
+            defects.append("first-page summary must prioritize two or three actions")
+        if len(summary["narrative"].split()) < 60:
+            defects.append("first-page summary is not a connected, self-contained narrative")
+        if summary.get("format") in ("metrics_table", "table_of_contents", "disconnected_facts"):
+            defects.append("first-page summary is only a metrics table, contents list, or disconnected facts")
+    teachback = report.get("first_page_teachback", {})
+    missing_teachback = [key for key in TEACHBACK_FIELDS if not teachback.get(key)]
+    if missing_teachback:
+        defects.append("first-page blind teach-back incomplete: " + ", ".join(missing_teachback))
     common = ("business_story_first", "question", "importance", "population", "time_window", "units",
               "outcome_decision", "metric_meaning", "why_metric", "support_or_disconfirm",
               "answer", "interpretation", "concrete_example", "working_theory", "theory_status",
@@ -111,6 +164,28 @@ def test_blind_reader_needs_domain_story_and_representative_case():
     status, defects = verify(report)
     assert status == "fail"
     assert any("business opening unclear: representative_vignette" in defect for defect in defects)
+
+
+@pytest.mark.parametrize("name,expected_defect", [
+    ("first_page_metrics_only.json", "only a metrics table"),
+    ("first_page_toc.json", "only a metrics table"),
+])
+def test_first_page_must_stand_alone_as_a_human_summary(name, expected_defect):
+    report = json.loads((FIXTURES / name).read_text())
+    status, defects = verify(report)
+    assert status == "fail"
+    assert any(expected_defect in defect for defect in defects)
+
+
+@pytest.mark.parametrize("name,expected_defect", [
+    ("unsupported_ontology_story.json", "confirmed ontology meaning lacks cited evidence"),
+    ("ontology_jargon_dump.json", "schema dump"),
+])
+def test_beginner_framing_must_match_ontology_evidence(name, expected_defect):
+    report = json.loads((FIXTURES / name).read_text())
+    status, defects = verify(report)
+    assert status == "fail"
+    assert any(expected_defect in defect for defect in defects)
 
 
 @pytest.mark.parametrize("name,expected_defect", [
