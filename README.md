@@ -76,6 +76,8 @@ The held-out command uses new synthetic generator seeds. It reports exact event 
 
 ## Compare REFLEX approaches
 
+For a worked investigation, see the [blind REFLEX model comparison](docs/model-comparison.md), with the Luna, Sol and Astra reports and the independent review notes.
+
 The A/B/C protocol keeps the input, objective, and resource limits fixed. The local command can run C. A and B need actual external runs; missing runs remain missing.
 
 ```bash
