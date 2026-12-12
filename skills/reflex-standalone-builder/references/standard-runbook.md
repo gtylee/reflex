@@ -8,6 +8,53 @@ units. Do not ask the user to decide which model to use.
 
 ## 1. Understand the data and the business question
 
+Before analysis, use the measured ontology to explain in beginner-friendly
+language who and what exists in the records, how entities and roles interact
+in a normal example, lifecycle, event grain and timing, and what meanings are
+confirmed versus inferred. State the relevant business outcome and what
+problem REFLEX thinks the user wants solved; explain why the data can or
+cannot answer it. Anchor confirmed meanings to ontology evidence and keep
+hypotheses labeled. Do not dump schema or rely on unexplained jargon. Ask a
+targeted question if ambiguity could change the framing, while continuing
+unrelated work.
+
+Assume the reader has no shared context and has never seen the dataset. Begin
+with a concrete human vignette that explains who/what is involved and how the
+process normally works; define unfamiliar event terms immediately. Then open
+the report with a plain-language account of the business objective,
+entity/process, represented population and units, what success or a useful
+decision means, the questions being answered and why, and the chosen
+outcome/metric definitions. Explain what the investigation intends to learn
+separately from what the available evidence permits. Give each chart
+its question, axes/units, denominator, finding and implication; give each
+model its business purpose and reason it fits. Every analysis section, Lens,
+chart, model and recommendation repeats its business question, why it matters,
+represented population/time/units, intended outcome or decision, metric
+meaning and the evidence that would support or disconfirm it before technical
+details. Keep incidence, rate, duration and volume distinct. Attributed burden
+contributions must be disjoint and reconcile, or be clearly marked overlapping
+and never summed. An unfamiliar reader must be able to explain each item and
+the decision from the report alone; otherwise it fails even if the analysis is
+statistically correct. Order each explanation as question, answer,
+interpretation, concrete case/chart and action. Put technical evidence in an
+appendix after the story; compliance headings are not a substitute for one.
+Explain the working theory as a hypothesis unless a suitable causal design
+supports stronger language, and show supporting/contradictory evidence,
+ranked alternatives and what would change the interpretation. Every headline
+metric must pass the business-meaning gate: intuitive units, denominator,
+normal comparator, affected cases/frequency, typical magnitude, materiality
+and persistence when supported. If unsupported, say what is missing. An
+excess-day aggregate or anomaly score is only a prioritization aid or technical
+appendix measure, never actual delay or loss. Follow the
+[investigation and independent verifier loop](investigation-and-verification.md).
+
+The first page must also stand alone as a concise overall summary: explain the
+business/objective and normal process, dominant findings and consequences, the
+best-supported working explanation and key unknowns, and two or three
+prioritized actions. A contents list or metric table is not an executive
+summary. The verifier reads only the first page first and checks that an
+unfamiliar reader can explain the overall picture and decision from it.
+
 Profile the actual source before looking at labels or the answer.
 Show what a record means, dates, counts, units, examples, missing
 information and relationships. Separate measured facts from hypotheses.
@@ -15,6 +62,22 @@ Propose two or three supported business questions when the user has not
 picked one. Choose a bounded, reversible first question and explain why
 it helps. Ask only focused questions for semantics that materially alter
 the decision. Keep provisional meanings visible.
+
+When these findings will be useful again, keep a proportionate local Markdown
+wiki following the [data knowledge wiki playbook](data-knowledge-wiki.md).
+Record source lineage, field semantics, observed workflow shapes, aggregate
+profiles, exceptions, evidence/model recipes, decisions and follow-ups. Link
+to deterministic profiles and ontology lifecycle artifacts; keep measured
+facts, hypotheses and user-confirmed meanings distinct. A small analysis may
+fit on one page or omit a separate wiki when little durable knowledge is
+expected. Do not copy row-level secrets or personal data into it.
+
+For a process-improvement goal, use the [process-improvement playbook](process-improvement-playbook.md). First establish the case/activity/lifecycle
+contract and endpoint uncertainty. Profile observed stages and path
+archetypes, separate paired hands-on time from evidenced waits and unknown
+gaps, then compare repeats and outcomes with explicit denominators and
+censoring. Do not default to generic outlier detection for a process
+improvement question.
 
 For each question, keep an answerability ledger: what is answerable now,
 what evidence and coverage support it, what cannot be inferred, and the
@@ -95,6 +158,8 @@ because it was tried.
 | Reconstruction or representation | PCA/residual, lightweight autoencoder if adequate data, feature or sequence representation | Does the combination resemble patterns learned from earlier data? |
 | Temporal context | Rolling robust/seasonal baseline, EWMA, lagged residual/volatility ratio, simple forecast benchmark | Is something surprising given what happened before? |
 | Forecast alternatives | Naive persistence/seasonal, statistical autoregression/volatility (e.g. HAR where appropriate), regression/ML if justified | Which method most reliably predicts the stated future quantity? |
+| Process improvement | Stage/variant counts, flow and throughput, lifecycle-paired work, event-gap decomposition, archetype-specific repeat comparison | Where does recorded work flow, where is elapsed time observed, and which repeat patterns merit an operational check? |
+| Process conformance | Compare discovered paths with an explicitly confirmed reference process | Which traces differ from the agreed process definition? |
 | Survival / time to event | Kaplan–Meier, a simple parametric or proportional-hazards model if assumptions/support hold | How long until the event, accounting for cases still open at the observation cutoff? |
 | Early warning / process prediction | Age/status rule, pooled logistic or tree baseline, prefix/sequence candidates if supported | Which not-yet-resolved items will have a defined future outcome, based only on evidence known now? |
 | Reconciliation | Exact keyed joins, tolerated numeric differences, duplicate/stale/missing checks | Which records or totals disagree under an explicit reviewed relationship? |
@@ -133,6 +198,15 @@ both window and episode metrics where appropriate, detection delay,
 workload, missed-event cost and coverage/abstentions. Compare defensible
 threshold choices on frozen scores; do not test unseen holdout repeatedly.
 
+When the goal is process improvement, compare process-flow, stage-duration,
+lifecycle-pairing, repeat/rework and applicable conformance methods on the
+same eligible cases. Report volume, event-to-event gaps, paired work and
+coverage separately. An unexplained gap is not a wait label; a repeated
+activity is not automatically rework. Compare outcome aggregates only with
+explicit outcome definitions, eligible denominators and open/censored-case
+coverage. A generic anomaly model is only a challenger when unusual cases
+match the operational decision.
+
 Choose the cheapest reliable candidate on the measured
 quality/workload/cost frontier, not always the simplest or most complex.
 If no candidate meets the requirements, say so and leave review use
@@ -161,6 +235,15 @@ the same approved executable logic. Keep deterministic runtime and
 bounded state, no per-event LLM inference. Preserve original evidence
 IDs and the candidate tournament table, not just the winning model.
 
+Add a lightweight BAU knowledge handoff when a wiki is useful: give its local
+path and current snapshot/model digests, explain who reviews stale markers,
+and name the small set of source or exception changes that trigger a profile
+refresh and human review. This can be a short README/runbook section; it does
+not require a separate service or scheduled job. Keep wiki refresh
+deterministic and deliberate, with no per-event LLM call or retraining. A
+refresh may mark claims stale and add measured aggregate facts; it cannot
+silently alter approved meanings, policy or serving behavior.
+
 ## 8. Demonstrate and explain the day-to-day process
 
 Replay held-back real arrivals in bounded batches; show an actual record
@@ -181,6 +264,15 @@ frontier, model math in expandable details, threshold tradeoffs, actual
 flag/unflagged examples and BAU receipts. Retain exact lineage and
 reproducible commands. Real lay-reader understanding remains an explicit
 acceptance gate; do not substitute an automated check for a human.
+When knowledge is likely to be reused, link the local Markdown wiki and its
+version in this handoff. Explain in ordinary words that it is a compact guide
+to what the dataset appears to contain, what people have confirmed, what the
+evidence says, and what still needs checking. Make stale or superseded entries
+visible; keep the real lay-reader check pending until it has happened.
+For process improvement, also name the verified stage/archetype snapshot,
+definitions still awaiting process-owner confirmation, source changes that
+invalidate pairing or stage metrics, and aggregate BAU measures with their
+denominators. Keep any intervention under human process-owner review.
 
 ## 10. Learn from review without silently changing production
 
@@ -217,3 +309,11 @@ were reserved for final evaluation.
 See [predictive and temporal playbooks](predictive-playbooks.md) for
 specific candidate families, leakage assertions, useful questions and
 acceptance details.
+
+Record durable meaning changes and follow-ups in the wiki only with their
+source/observation time, scope, confidence and provenance. Link each change
+to the evidence and exact version it concerns. Mark old statements
+superseded rather than erasing them. Use the source fingerprint or other
+declared change trigger for refresh; avoid heavyweight always-on wiki
+infrastructure for small datasets. The wiki is documentation and evidence
+navigation, not a new approval channel or a way to activate changes.

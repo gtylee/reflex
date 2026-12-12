@@ -1,0 +1,12 @@
+{
+  "business_opening": {
+    "objective": "Reduce order delay.",
+    "population": "Orders from two warehouses.",
+    "units": "Days.",
+    "success_decision": "Select a process for review.",
+    "questions": "Where is delay higher?",
+    "outcome_metric_definitions": "Median shipping days.",
+    "evidence_scope": "Descriptive only."
+  },
+  "reader_check": false
+}

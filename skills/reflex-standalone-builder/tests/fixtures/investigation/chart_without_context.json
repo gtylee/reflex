@@ -1,0 +1,20 @@
+{
+  "business_opening": {
+    "objective": "Explain variation in delivery delay.",
+    "population": "Orders shipped.",
+    "units": "days",
+    "success_decision": "Choose which process to inspect.",
+    "questions": "Which route has highest delay?",
+    "outcome_metric_definitions": "Mean days from order to shipment.",
+    "evidence_scope": "2025 shipment records."
+  },
+  "charts": [
+    {
+      "question": "Which route has highest delay?",
+      "axes_units": "Days",
+      "denominator": "Shipped orders",
+      "finding": "Route C differs.",
+      "implication": "Review."
+    }
+  ]
+}

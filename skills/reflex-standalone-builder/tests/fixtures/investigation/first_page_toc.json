@@ -1,0 +1,38 @@
+{
+  "business_opening": {
+    "objective": "Reduce delays in customer support.",
+    "population": "Support cases closed last quarter.",
+    "units": "Elapsed calendar days.",
+    "success_decision": "Choose one process step for review.",
+    "questions": "Where does delay occur and what may explain it?",
+    "outcome_metric_definitions": "Median time from case opening to closure.",
+    "evidence_scope": "Closed cases only; no causal assignment.",
+    "domain_process_story": "A customer submits a support case, an agent investigates, and the case is closed.",
+    "representative_vignette": "One case waited overnight for a specialist before an agent could finish it.",
+    "event_terms_defined": "A handoff is the recorded transfer from one support group to another."
+  },
+  "first_page_summary": {
+    "business_objective": "Reduce avoidable delay for support cases.",
+    "normal_process": "Customers submit cases that agents investigate and close.",
+    "overall_picture": "Recorded time is longer in one handoff stage.",
+    "dominant_findings": "The specialist handoff has a longer median duration.",
+    "business_consequences": "The support lead can review that handoff first.",
+    "best_supported_explanation": "Queue wait may contribute, but case mix is an alternative hypothesis.",
+    "unknowns": "Staffing and case complexity are not fully measured.",
+    "actions": [
+      "Review matched cases with the support lead.",
+      "Collect queue-entry/exit timestamps by case type."
+    ],
+    "narrative": "This report looks for a practical place to reduce delays in customer support. A customer submits a case, an agent investigates, and a specialist may need to take over before the case closes. The recorded cases show longer median time around that handoff. A queue wait may contribute, but more complex cases or missing timestamps could also explain it. The support lead should review a small matched set, then collect queue-entry and exit times by case type. This points to a place to investigate; it does not prove understaffing.",
+    "format": "table_of_contents"
+  },
+  "first_page_teachback": {
+    "business_objective": "Find a support step to investigate.",
+    "normal_process": "Cases are submitted and handled by agents.",
+    "overall_picture": "The specialist handoff has a longer recorded median.",
+    "business_consequences": "Review the handoff, not redesign everything.",
+    "working_explanation": "Queue time may contribute; case mix may also explain it.",
+    "unknowns": "Staffing and complexity measures are missing.",
+    "prioritized_actions": "Review matched cases and collect handoff timestamps."
+  }
+}

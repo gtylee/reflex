@@ -1,0 +1,47 @@
+{
+  "ontology_framing": {
+    "entities_roles": "Customers submit orders; a fulfillment team processes them.",
+    "normal_interaction_example": "A customer places an order.",
+    "lifecycle_event_grain": "One order has several event rows.",
+    "event_timing": "Times are recorded when entered.",
+    "known_semantics": [
+      {
+        "claim": "Status=Shipped means delivered to customer.",
+        "evidence_ref": "ontology:missing"
+      }
+    ],
+    "inferred_hypotheses": [
+      {
+        "claim": "One event may mark handoff to carrier.",
+        "status": "hypothesis"
+      }
+    ],
+    "desired_outcome": "Reduce shipping delay.",
+    "inferred_user_problem": "Locate delayed orders.",
+    "answerability": "Can summarize recorded status only.",
+    "ontology_evidence_refs": [
+      "profile:orders"
+    ],
+    "plain_language_story": "Orders move through fulfillment before delivery.",
+    "unfamiliar_terms": [],
+    "defined_terms": {},
+    "beginner_teachback": {
+      "who_what": "Customers place orders.",
+      "normal_interaction": "The team fulfills orders.",
+      "event_grain_timing": "Several event rows describe one order.",
+      "outcome": "Reduce delay.",
+      "intended_problem": "Find orders to review.",
+      "answerability": "Recorded status can be summarized.",
+      "known_vs_inferred": "Shipped delivery meaning lacks evidence."
+    }
+  },
+  "business_opening": {
+    "objective": "Reduce delivery delays.",
+    "population": "Orders in a shipment extract.",
+    "units": "Days.",
+    "success_decision": "Review delay.",
+    "questions": "Which order is delayed?",
+    "outcome_metric_definitions": "Elapsed time.",
+    "evidence_scope": "Status extract."
+  }
+}
