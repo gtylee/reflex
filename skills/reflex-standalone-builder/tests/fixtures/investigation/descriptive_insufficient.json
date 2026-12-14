@@ -1,0 +1,70 @@
+{
+  "business_opening": {
+    "objective": "Understand late claims.",
+    "population": "Claims in a small undated extract.",
+    "units": "Unknown elapsed time.",
+    "success_decision": "Check data completeness before triage.",
+    "questions": "Can timing explain late claims?",
+    "outcome_metric_definitions": "Not defined by source.",
+    "evidence_scope": "12 rows; no timestamps or confirmed outcomes.",
+    "domain_process_story": "A claim is submitted and later reviewed, but these rows do not show the review timeline.",
+    "representative_vignette": "One row contains a claim record, but its date and eventual outcome are absent.",
+    "event_terms_defined": "A confirmed late claim would need a business definition and dated outcome, neither present here."
+  },
+  "ontology_framing": {
+    "entities_roles": "A claimant submits a claim and a reviewer may assess it; the extract does not record the reviewer or dates.",
+    "normal_interaction_example": "A person submits a claim for later review, but these rows contain no review timeline.",
+    "lifecycle_event_grain": "The extract contains 12 claim rows with no confirmed case history or dated events.",
+    "event_timing": "No event timestamps are available.",
+    "known_semantics": [{"claim": "The source contains 12 claim records.", "evidence_ref": "profile:claims-row-count"}],
+    "inferred_hypotheses": [{"claim": "Some claims may take longer to review, but this extract cannot establish that.", "status": "hypothesis"}],
+    "desired_outcome": "Understand whether claims need a review follow-up.",
+    "inferred_user_problem": "The user may want to identify late claims, but a confirmed-late definition is missing.",
+    "answerability": "Only basic completeness can be described; timing, outcomes and risk are not answerable.",
+    "ontology_evidence_refs": ["profile:claims-row-count"],
+    "plain_language_story": "Claim records represent submissions, but no dates or review outcomes are recorded in this extract.",
+    "unfamiliar_terms": ["confirmed late claim"],
+    "defined_terms": {"confirmed late claim": "A claim meeting a business-approved lateness rule and outcome definition, which is not supplied."},
+    "beginner_teachback": {"who_what": "People submit claims for review.", "normal_interaction": "The claim would be reviewed, but that history is absent.", "event_grain_timing": "There are 12 undated claim rows.", "outcome": "The goal may be to find claims needing follow-up.", "intended_problem": "Identify lateness, but the data cannot answer it.", "answerability": "Only completeness checks are possible.", "known_vs_inferred": "Row count is measured; delay is unknown."}
+  },
+  "first_page_summary": {
+    "business_objective": "Understand which claims need follow-up for possible lateness.",
+    "normal_process": "A claim is submitted and reviewed, but the extract does not show when.",
+    "overall_picture": "The 12 rows have no dates or confirmed outcomes, so timing patterns cannot be assessed.",
+    "dominant_findings": "Only record presence and basic completeness can be described.",
+    "business_consequences": "Do not use this extract to forecast or rank claims for review.",
+    "best_supported_explanation": "There is not enough evidence to explain lateness or infer a mechanism.",
+    "unknowns": "Submission dates, review timestamps and a confirmed definition of late are missing.",
+    "actions": ["Request dated claim and review history.", "Agree on a business definition of confirmed lateness before analysis."],
+    "narrative": "This extract was provided to understand which claims might be late. A claim is submitted and reviewed, but these 12 rows contain no dates or confirmed outcomes. That means the records cannot show when reviews happened or which claims were late. There is not enough evidence to explain a delay, forecast risk, or rank claims. The practical next step is to request dated claim and review history and agree on what counts as confirmed lateness. Until then, use this only for basic completeness checks, not for triage.",
+    "format": "narrative"
+  },
+  "first_page_teachback": {
+    "business_objective": "Understand possible lateness but no triage is supported yet.",
+    "normal_process": "Claims are submitted and reviewed; timestamps are absent.",
+    "overall_picture": "The extract cannot show timing or outcomes.",
+    "business_consequences": "Do not rank or forecast claims from these data.",
+    "working_explanation": "No explanation can be supported with the current records.",
+    "unknowns": "Dates and confirmed outcome definition are missing.",
+    "prioritized_actions": "Collect dated history and define confirmed lateness."
+  },
+  "scope": "descriptive_only",
+  "headline_metrics": [
+    {
+      "label": "Claim records present in the extract",
+      "metric_kind": "volume",
+      "human_unit": "Claim rows",
+      "denominator": "12 rows in the supplied extract",
+      "normal_comparator": "Unavailable: no earlier period or reference population was provided",
+      "affected_cases_frequency": "12 claim rows are present; this does not mean 12 late claims",
+      "typical_magnitude": "12 rows total; no timing magnitude can be calculated",
+      "materiality": "Enough to inspect basic completeness, not to prioritize operational cases",
+      "persistence": "Unavailable: dates are missing",
+      "business_interpretation": "A record count only; it says nothing about delay, lateness or loss",
+      "permitted_use": "Completeness description only",
+      "evidence_ref": "profile:claims-row-count",
+      "normal_process_first": "Claims are submitted and reviewed; this extract contains submissions without a dated review history."
+    }
+  ],
+  "decision_limit": "No forecast or subgroup conclusion; request dated outcomes."
+}

@@ -1,0 +1,49 @@
+{
+  "business_opening": {
+    "objective": "Understand and reduce service delay.",
+    "population": "Completed requests in operational system.",
+    "units": "Calendar days per case.",
+    "success_decision": "Choose a justified process review.",
+    "questions": "Which part of the service journey contributes?",
+    "outcome_metric_definitions": "Elapsed time from request opening to closure.",
+    "evidence_scope": "Only recorded timestamps are available."
+  },
+  "charts": [
+    {
+      "business_story_first": true,
+      "question": "Why did delays change?",
+      "importance": "The team may adjust queue review.",
+      "population": "Closed cases.",
+      "time_window": "This year.",
+      "units": "Days per case.",
+      "outcome_decision": "Choose a review action.",
+      "metric_meaning": "Median elapsed days.",
+      "why_metric": "Median limits skew.",
+      "support_or_disconfirm": "A case sequence check.",
+      "answer": "The median increased.",
+      "interpretation": "The difference is visible.",
+      "concrete_example": "One case took 8 days.",
+      "working_theory": "More analysis is needed; more analysis is needed.",
+      "theory_status": "unresolved",
+      "supporting_evidence": "The median is higher.",
+      "contradicting_evidence": "Some cases are faster.",
+      "competing_explanations": [
+        {
+          "rank": 1,
+          "explanation": "Queue waits."
+        },
+        {
+          "rank": 2,
+          "explanation": "Case mix."
+        }
+      ],
+      "what_changes_mind": "Matched cases could differ.",
+      "follow_up_questions_data": "Check timestamps.",
+      "next_steps": "Review sample.",
+      "axes_units": "Time by group.",
+      "denominator": "Closed cases.",
+      "finding": "Median differs.",
+      "implication": "Investigate."
+    }
+  ]
+}

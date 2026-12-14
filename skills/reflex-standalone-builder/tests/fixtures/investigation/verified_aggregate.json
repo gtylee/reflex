@@ -1,0 +1,120 @@
+{
+  "business_opening": {
+    "objective": "Reduce invoice delays.",
+    "population": "Eligible completed invoices from two comparable regions.",
+    "units": "Elapsed calendar days.",
+    "success_decision": "Test handoff review in the slower region.",
+    "questions": "Does stage three differ between regions?",
+    "outcome_metric_definitions": "Median stage-three duration per eligible completed invoice.",
+    "evidence_scope": "Descriptive; excludes open invoices and lacks causal assignment.",
+    "domain_process_story": "A buyer submits an invoice, which moves through review stages before payment.",
+    "representative_vignette": "One completed invoice spent 9 recorded days in stage three before moving forward.",
+    "event_terms_defined": "Stage-three duration is elapsed calendar time between recorded entry and exit events."
+  },
+  "ontology_framing": {
+    "entities_roles": "A buyer submits an invoice; accounts-payable staff review it; recorded stages describe its progress.",
+    "normal_interaction_example": "One invoice is submitted, reviewed through successive stages, then paid.",
+    "lifecycle_event_grain": "The records describe invoice-stage events; one invoice can have several events.",
+    "event_timing": "Recorded event times mark when a stage entry or exit was logged; they may not equal hands-on work time.",
+    "known_semantics": [{"claim": "The source has invoice and stage identifiers with recorded timestamps.", "evidence_ref": "profile:invoice-stage-fields"}],
+    "inferred_hypotheses": [{"claim": "A longer stage-three duration may reflect a slower handoff, but other explanations remain possible.", "status": "hypothesis"}],
+    "desired_outcome": "Reduce avoidable invoice-processing delay.",
+    "inferred_user_problem": "The user wants to know where a focused process review could help.",
+    "answerability": "The extract supports a retrospective stage-time comparison, not a causal claim about avoidable waiting.",
+    "ontology_evidence_refs": ["profile:invoice-stage-fields"],
+    "plain_language_story": "Invoices move from buyer submission through accounts-payable review to payment. The data records stage changes, not every moment of staff work.",
+    "unfamiliar_terms": ["stage-three duration"],
+    "defined_terms": {"stage-three duration": "Calendar time between the recorded entry into and exit from the third review stage."},
+    "beginner_teachback": {"who_what": "Buyers send invoices that accounts-payable staff review.", "normal_interaction": "An invoice moves through review stages and is paid.", "event_grain_timing": "Each record is a stage event with a logged time.", "outcome": "The goal is less avoidable processing delay.", "intended_problem": "Find a process step for review.", "answerability": "Stage timing can be compared, but causes are not proven.", "known_vs_inferred": "Timestamp fields are observed; a slow handoff is only a hypothesis."}
+  },
+  "first_page_summary": {
+    "business_objective": "Reduce avoidable time in invoice processing.",
+    "normal_process": "Invoices move from submission through review stages to payment.",
+    "overall_picture": "Most recorded steps are similar across two regions, with one stage showing a longer median in region B.",
+    "dominant_findings": "The median stage-three duration is 2.1 calendar days longer in region B.",
+    "business_consequences": "This points process owners to a specific handoff for investigation, not an immediate staffing change.",
+    "best_supported_explanation": "A slower handoff may contribute, but invoice mix and unrecorded queue time are plausible alternatives; causality is not established.",
+    "unknowns": "Matched invoice types and queue-entry/exit timestamps are not yet available.",
+    "actions": ["Review a small matched sample with the process owner.", "Capture queue timestamps by invoice type and compare regions again."],
+    "narrative": "This review asks where invoice processing may be slowed so the team can choose a focused process check. An invoice normally moves from submission through review stages to payment. In the recorded year, region B has a stage-three median 2.1 calendar days longer than region A. That makes the handoff a reasonable place to investigate, but does not show what caused the difference. Invoice mix or unrecorded queue time could explain it. First, review a small matched sample with the process owner; then capture queue timestamps by invoice type. The evidence supports investigation, not a claim of avoidable delay or a staffing change.",
+    "format": "narrative"
+  },
+  "first_page_teachback": {
+    "business_objective": "Find a focused invoice-process review opportunity.",
+    "normal_process": "Invoices pass through review stages before payment.",
+    "overall_picture": "Region B has a longer observed stage-three median.",
+    "business_consequences": "The handoff deserves investigation, but no cause is proven.",
+    "working_explanation": "A slower handoff is one hypothesis, with invoice mix another.",
+    "unknowns": "Matched case mix and queue timestamps are missing.",
+    "prioritized_actions": "Review matched cases, then collect queue timestamps."
+  },
+  "scope": "decision",
+  "headline_metrics": [
+    {
+      "label": "Typical stage-three time in region B versus region A",
+      "metric_kind": "duration",
+      "human_unit": "Calendar days per eligible completed invoice",
+      "denominator": "120 eligible completed invoices in B and 118 in A",
+      "normal_comparator": "Region A median is 6.0 days; region B median is 8.1 days",
+      "affected_cases_frequency": "All 120 B invoices are represented; count exceeding the A median was not calculated",
+      "typical_magnitude": "Median difference is 2.1 days; group quantiles are unavailable",
+      "materiality": "Large enough to direct a focused handoff review; no financial loss is inferred",
+      "persistence": "Not assessed: only one annual comparison is summarized",
+      "business_interpretation": "A comparison that points to a review opportunity, not measured avoidable delay",
+      "permitted_use": "Headline description and review prioritization",
+      "evidence_ref": "receipt:stage-three-region-summary",
+      "normal_process_first": "Invoices normally move through stage three before later review and payment."
+    }
+  ],
+  "denominator": "Eligible completed invoices by region",
+  "charts": [
+    {
+      "business_story_first": true,
+      "importance": "Long stage-three durations may identify a handoff to review.",
+      "population": "Eligible completed invoices in regions A and B.",
+      "time_window": "Calendar year 2025.",
+      "units": "Calendar days per invoice.",
+      "outcome_decision": "Decide whether the process owner should inspect the handoff.",
+      "metric_meaning": "Median elapsed days among eligible completed invoices.",
+      "why_metric": "The median is less affected by a few exceptionally long cases.",
+      "support_or_disconfirm": "A similar difference after controlling for invoice mix would support review; no difference would weaken it.",
+      "answer": "Region B's observed median stage-three time is longer.",
+      "interpretation": "The handoff merits a process-owner check; the comparison does not identify a cause.",
+      "concrete_example": "A 9-day invoice in region B versus a 6-day invoice with a similar recorded path in region A.",
+      "working_theory": "A slower queue handoff may contribute to the gap; this is an unproven hypothesis.",
+      "theory_status": "hypothesis",
+      "supporting_evidence": "The observed median is 2.1 calendar days higher for region B.",
+      "contradicting_evidence": "Invoice mix and unrecorded queue time could explain or erase the difference.",
+      "competing_explanations": [
+        {"rank": 1, "explanation": "Different invoice mix changes stage time.", "evidence": "Mix is not fully controlled."},
+        {"rank": 2, "explanation": "Queue handoff is slower in region B.", "evidence": "Higher median is consistent but not identifying."}
+      ],
+      "what_changes_mind": "A comparison within matched invoice types showing no difference would weaken the queue hypothesis.",
+      "follow_up_questions_data": "Capture queue-entry and queue-exit timestamps by invoice type.",
+      "next_steps": "Ask the process owner to review a small matched sample before changing workflow.",
+      "question": "How does stage-three time differ?",
+      "axes_units": "Region on x; median calendar days on y.",
+      "denominator": "Eligible completed invoices per region (n=120, n=118).",
+      "finding": "Region B median is 2.1 days longer.",
+      "implication": "Process owner can review handoff queues."
+    }
+  ],
+  "models": [],
+  "reader_check": true,
+  "measures": [
+    {"kind": "duration", "definition": "Elapsed days among eligible completed invoices."},
+    {"kind": "volume", "definition": "Eligible completed invoice count by region."}
+  ],
+  "burden_allocation": {
+    "disjoint": true,
+    "allocation_rule": "Each invoice is assigned to one primary delayed stage.",
+    "contributions": [34, 41, 25],
+    "total": 100
+  },
+  "omitted_methods": [
+    {
+      "applicable": false,
+      "reason": "Forecasting is out of scope: decision is a retrospective process review."
+    }
+  ]
+}

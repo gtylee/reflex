@@ -1,0 +1,50 @@
+{
+  "ontology_framing": {
+    "entities_roles": "customer_id FK -> order_id PK -> shipment_id FK",
+    "normal_interaction_example": "Order table joined to event table.",
+    "lifecycle_event_grain": "one-to-many event grain",
+    "event_timing": "event_ts and ingest_ts",
+    "known_semantics": [
+      {
+        "claim": "Rows contain ids.",
+        "evidence_ref": "profile:orders"
+      }
+    ],
+    "inferred_hypotheses": [
+      {
+        "claim": "A shipment event may indicate carrier handoff.",
+        "status": "hypothesis"
+      }
+    ],
+    "desired_outcome": "Reduce delivery delays.",
+    "inferred_user_problem": "Find delayed shipments.",
+    "answerability": "Can inspect event timestamps.",
+    "ontology_evidence_refs": [
+      "profile:orders"
+    ],
+    "plain_language_story": "Customer table joins order table and event table.",
+    "unfamiliar_terms": [
+      "foreign key"
+    ],
+    "defined_terms": {},
+    "beginner_teachback": {
+      "who_what": "Jargon.",
+      "normal_interaction": "Jargon.",
+      "event_grain_timing": "Jargon.",
+      "outcome": "Reduce delay.",
+      "intended_problem": "Find delays.",
+      "answerability": "Can compare timestamps.",
+      "known_vs_inferred": "Handoff is a hypothesis."
+    },
+    "schema_dump": true
+  },
+  "business_opening": {
+    "objective": "Reduce delivery delays.",
+    "population": "Orders in a shipment extract.",
+    "units": "Days.",
+    "success_decision": "Review delay.",
+    "questions": "Which order is delayed?",
+    "outcome_metric_definitions": "Elapsed time.",
+    "evidence_scope": "Status extract."
+  }
+}

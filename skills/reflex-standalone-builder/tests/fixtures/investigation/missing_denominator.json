@@ -1,0 +1,21 @@
+{
+  "business_opening": {
+    "objective": "Reduce delays.",
+    "population": "Invoices.",
+    "units": "days",
+    "success_decision": "Review bottlenecks.",
+    "questions": "Where do delays occur?",
+    "outcome_metric_definitions": "Delay days.",
+    "evidence_scope": "2025 records."
+  },
+  "rate_claim": "20% delayed",
+  "charts": [
+    {
+      "question": "Rate of delays?",
+      "axes_units": "percent",
+      "denominator": "Eligible invoices",
+      "finding": "20%",
+      "implication": "Review."
+    }
+  ]
+}

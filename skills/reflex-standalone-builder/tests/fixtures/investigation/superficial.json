@@ -1,0 +1,13 @@
+{
+  "charts": [
+    {
+      "axes_units": "x,y"
+    }
+  ],
+  "models": [
+    {
+      "business_purpose": "?"
+    }
+  ],
+  "rate_claim": true
+}

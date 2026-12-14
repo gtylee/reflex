@@ -1,0 +1,49 @@
+{
+  "business_opening": {
+    "objective": "Understand and reduce service delay.",
+    "population": "Completed requests in operational system.",
+    "units": "Calendar days per case.",
+    "success_decision": "Choose a justified process review.",
+    "questions": "Which part of the service journey contributes?",
+    "outcome_metric_definitions": "Elapsed time from request opening to closure.",
+    "evidence_scope": "Only recorded timestamps are available."
+  },
+  "charts": [
+    {
+      "business_story_first": true,
+      "question": "How did cycle time change?",
+      "importance": "The operations lead may need to review delays.",
+      "population": "Completed service requests.",
+      "time_window": "Q1 compared with Q2.",
+      "units": "Elapsed calendar days per request.",
+      "outcome_decision": "Choose whether to inspect a process step.",
+      "metric_meaning": "Median elapsed days for completed requests.",
+      "why_metric": "Median reduces effect of a few very long requests.",
+      "support_or_disconfirm": "A matched comparison could confirm or weaken the observed difference.",
+      "answer": "The median increased from 4 to 7 days.",
+      "interpretation": "The metric is higher in Q2.",
+      "concrete_example": "A request took 7 days in Q2.",
+      "working_theory": "Median increased from 4 to 7 days.",
+      "theory_status": "unresolved",
+      "supporting_evidence": "The reported median is higher.",
+      "contradicting_evidence": "No case level review was done.",
+      "competing_explanations": [
+        {
+          "rank": 1,
+          "explanation": "Unknown"
+        },
+        {
+          "rank": 2,
+          "explanation": "Unknown"
+        }
+      ],
+      "what_changes_mind": "A matched sample could change this.",
+      "follow_up_questions_data": "Need more data.",
+      "next_steps": "Review the process.",
+      "axes_units": "Quarter by days.",
+      "denominator": "Completed requests.",
+      "finding": "Median increased.",
+      "implication": "Review."
+    }
+  ]
+}

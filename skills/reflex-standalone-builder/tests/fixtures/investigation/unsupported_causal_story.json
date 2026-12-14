@@ -1,0 +1,50 @@
+{
+  "business_opening": {
+    "objective": "Understand and reduce service delay.",
+    "population": "Completed requests in operational system.",
+    "units": "Calendar days per case.",
+    "success_decision": "Choose a justified process review.",
+    "questions": "Which part of the service journey contributes?",
+    "outcome_metric_definitions": "Elapsed time from request opening to closure.",
+    "evidence_scope": "Only recorded timestamps are available."
+  },
+  "charts": [
+    {
+      "business_story_first": true,
+      "question": "Why is cycle time longer?",
+      "importance": "Leaders may change staffing.",
+      "population": "Completed cases.",
+      "time_window": "Jan to Jun.",
+      "units": "Days.",
+      "outcome_decision": "Decide if staffing changes.",
+      "metric_meaning": "Mean cycle time.",
+      "why_metric": "Represents average workload.",
+      "support_or_disconfirm": "A controlled comparison could confirm or disconfirm.",
+      "answer": "The median is higher for the afternoon shift.",
+      "interpretation": "The data proves understaffing causes the delay.",
+      "concrete_example": "Afternoon cases took longer.",
+      "working_theory": "Understaffing may cause longer queue waits.",
+      "theory_status": "causal_fact",
+      "supporting_evidence": "Afternoon shift mean is larger.",
+      "contradicting_evidence": "Case mix was not compared.",
+      "competing_explanations": [
+        {
+          "rank": 1,
+          "explanation": "Staffing level."
+        },
+        {
+          "rank": 2,
+          "explanation": "Different case mix."
+        }
+      ],
+      "what_changes_mind": "Randomized shift coverage might change this.",
+      "next_steps": "Test a small staffing change.",
+      "follow_up_questions_data": "Get hourly staffing and workload.",
+      "axes_units": "Shift by days.",
+      "denominator": "Completed cases.",
+      "finding": "Afternoon is longer.",
+      "implication": "Adjust staff.",
+      "causal_design": null
+    }
+  ]
+}

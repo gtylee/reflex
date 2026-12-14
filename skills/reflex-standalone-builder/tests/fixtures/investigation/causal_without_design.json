@@ -1,0 +1,24 @@
+{
+  "business_opening": {
+    "objective": "Reduce delays in invoice approval.",
+    "population": "Eligible invoices in 2025.",
+    "units": "days per invoice",
+    "success_decision": "Review the step causing avoidable delay.",
+    "questions": "Which stage differs?",
+    "outcome_metric_definitions": "Median elapsed days per eligible invoice.",
+    "evidence_scope": "Associations only."
+  },
+  "causal_claim": "Training caused delays to fall.",
+  "rate_claim": true,
+  "denominator": "Eligible invoices",
+  "charts": [
+    {
+      "question": "How long by stage?",
+      "axes_units": "days, stage",
+      "denominator": "Eligible invoices",
+      "finding": "Stage 3 has longest median.",
+      "implication": "Inspect handoffs."
+    }
+  ],
+  "models": []
+}

@@ -1,0 +1,20 @@
+{
+  "business_opening": {
+    "objective": "Explain observed delay burden.",
+    "population": "Delayed orders.",
+    "units": "days",
+    "success_decision": "Prioritize one bottleneck.",
+    "questions": "Which causes contribute?",
+    "outcome_metric_definitions": "Total delay days.",
+    "evidence_scope": "Observed orders only."
+  },
+  "burden_allocation": {
+    "disjoint": false,
+    "allocation_rule": "Orders can be attributed to both shipping and processing.",
+    "contributions": [
+      70,
+      60
+    ],
+    "total": 100
+  }
+}

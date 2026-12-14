@@ -1,0 +1,19 @@
+{
+  "business_opening": {
+    "objective": "Triage late claims.",
+    "population": "Claims reported Jan-Dec.",
+    "units": "days",
+    "success_decision": "Review top 20 claims.",
+    "questions": "Which claims are likely late?",
+    "outcome_metric_definitions": "Confirmed late within 30 days.",
+    "evidence_scope": "Historical claim records."
+  },
+  "threshold_selected_on_holdout": true,
+  "denominator": "Claims",
+  "models": [
+    {
+      "business_purpose": "Prioritize human review.",
+      "method_rationale": "Simple baseline compared on forward holdout."
+    }
+  ]
+}
