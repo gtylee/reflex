@@ -129,12 +129,12 @@ host interface.
 
 ## Human review and time-series evidence
 
-Use [the time-series playbook](../skills/reflex-builder/references/time-series-playbook.md)
-for measurements or events with temporal context. The current builder enforces
-disjoint evidence and one positive window per feature row; it does not yet
-model forecast origin, available-at time or separate rolling context and
-target evidence. A future role-aware row contract needs a separate leakage
-and intake acceptance gate, not a relaxed disjoint-evidence check.
+For temporal measurements, define the prediction origin, horizon, and when
+each feature became available. The current builder enforces disjoint evidence
+and one positive window per feature row; it does not yet model forecast origin,
+available-at time or separate rolling context and target evidence. A future
+role-aware row contract needs a separate leakage and intake acceptance gate,
+not a relaxed disjoint-evidence check.
 
 `reflex.review_html.render_lens_review_html(report, context=...)` presents a
 business-first review. A `ReviewDisplayContext` should provide the real
